@@ -363,7 +363,23 @@ are copies of the tester's normalisation — keep the two in sync.
 Dimension lines for `frontOverhang1/frontOverhang2/tailSwing7/tailSwing8` are drawn radially
 (perpendicular to each wheel's arc, since a circle's radius is perpendicular
 to its tangent) via `radialDimWorldPoints()` + `<DimLine>`, gated behind the
-"Construction & dim lines" toggle (`showGeom` state).
+**Dimensions** toggle (`showDims` state).
+
+**Map button bar = two modes.** `Construction · Dimensions | Leave Trail · Look-ahead`, all
+always visible, the inapplicable ones disabled (not hidden, so the bar doesn't jump). **Leave Trail
+off** (`trailMode` false) is the teaching view — swept areas, hatching — where Construction and
+Dimensions are enabled. **Leave Trail on** is the recording/driving view, where Look-ahead is
+enabled and Construction/Dimensions are disabled (and not drawn, even if left toggled
+on). The old Lines and Swept buttons were removed (2026-12): the trail always shows the body fill
+plus the swept-wheelbase fill; the per-wheel track lines no longer exist. Turning Leave Trail off
+hides the trail and pauses recording (it keeps the data) and eases the view back to the bus-centred
+default (Bus mode, `DEFAULT_ZOOM` = 1.8, pan zero).
+
+**Reset / pan.** The bottom-left **Reset** button (always shown; replaces the old Recenter + Clear)
+puts the bus back at `homePose()`, clears the trail, and resets zoom to `DEFAULT_ZOOM` (1.8) and pan to zero, easing the
+camera via `recenterTransition`. **Pan** is mouse-drag on the map SVG (`pan` state, viewBox units,
+added to `zoomedView`'s origin after zoom scaling; pointer capture on the svg). It complements
+wheel-zoom, which still zooms about the viewBox centre.
 
 ## Visual language / colour coding
 

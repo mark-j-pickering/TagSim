@@ -18,6 +18,7 @@ const CLOSE_RADIUS_M = 15; // 'B' key: close-up view radius around the bus, see 
 const CLOSE_FORWARD_BIAS = 1 / 3; // how far back from the front bumper (as a fraction of overall length) the close-up centres on
 const MIN_ZOOM = 0.02; // low enough to zoom out to roughly the full 1km² trail-recording area (S/M presets — see TRAIL_SIZE_PRESETS)
 const MAX_ZOOM = 6;
+const DEFAULT_ZOOM = 1.8; // resting zoom on load, Reset, and when Leave Trail turns off
 // Imported site plans (see loadSitePlan) are plain raster images (PNG/JPEG/WebP). A raster
 // has no units of its own, so its scale comes from, in order of precedence:
 //   1. Two hand-placed magenta marker pixels (see SITE_MARKERS) on features a known distance
@@ -635,11 +636,6 @@ function trailWheelSweptPathD(wheels, poseA, poseB) {
     poseTransform(wheels[a].local, poseB), poseTransform(wheels[b].local, poseB),
   ]).map(worldPt).join("L")}Z`).join("");
 }
-function trailWheelPolyline(w, points, key) {
-  return (
-    <polyline key={key} points={points} fill="none" stroke={w.color} strokeWidth="1.6" strokeLinejoin="round" opacity="0.85" vectorEffect="non-scaling-stroke" />
-  );
-}
 // Brings `cache` up to date with `samples`, processing only samples it hasn't seen yet, and returns
 // it (or a fresh cache, if the trail array was replaced — clear/Load/DXF start pose — or the bus
 // dimensions changed). Samples are grouped into chunks of ~TRAIL_CHUNK_LENGTH metres; each chunk
@@ -655,14 +651,13 @@ function trailWheelPolyline(w, points, key) {
 function syncTrailCache(cache, samples, g) {
   const geomKey = [g.Lfd, g.Ldt, g.Fo, g.Ro, g.Wb, g.Tw].join();
   if (!cache || cache.samples !== samples || cache.geomKey !== geomKey || samples.length < cache.processed) {
-    cache = { samples, geomKey, processed: 0, chunks: [], bodyEls: [], wheelEls: [], sweptEls: [], bounds: { xMin: Infinity, xMax: -Infinity, yMin: Infinity, yMax: -Infinity } };
+    cache = { samples, geomKey, processed: 0, chunks: [], bodyEls: [], sweptEls: [], bounds: { xMin: Infinity, xMax: -Infinity, yMin: Infinity, yMax: -Infinity } };
   }
   if (cache.processed === samples.length) return cache;
   const wheels = trailWheels(g);
   const corners = trailBodyCorners(g);
-  const wheelPt = (w, sample) => worldPt(poseTransform(w.local, samplePose(sample)));
-  const startChunk = (seed) => {
-    const chunk = { pts: wheels.map((w) => [wheelPt(w, seed)]), body: [], swept: [], length: 0, bodyEl: null, wheelEl: null, sweptEl: null };
+  const startChunk = () => {
+    const chunk = { body: [], swept: [], length: 0, bodyEl: null, sweptEl: null };
     cache.chunks.push(chunk);
     return chunk;
   };
@@ -678,9 +673,8 @@ function syncTrailCache(cache, samples, g) {
       if (p.y > bounds.yMax) bounds.yMax = p.y;
     }
     let chunk = cache.chunks[cache.chunks.length - 1];
-    if (!prev || sample.newSegment || !chunk) { startChunk(sample); continue; }
-    if (chunk.length >= TRAIL_CHUNK_LENGTH) chunk = startChunk(prev);
-    chunk.pts.forEach((pts, k) => pts.push(wheelPt(wheels[k], sample)));
+    if (!prev || sample.newSegment || !chunk) { startChunk(); continue; }
+    if (chunk.length >= TRAIL_CHUNK_LENGTH) chunk = startChunk();
     chunk.body.push(trailHullPathD(corners, samplePose(prev), samplePose(sample)));
     chunk.swept.push(trailWheelSweptPathD(wheels, samplePose(prev), samplePose(sample)));
     chunk.length += Math.hypot(sample.poseX - prev.poseX, sample.poseY - prev.poseY);
@@ -690,11 +684,9 @@ function syncTrailCache(cache, samples, g) {
     const chunk = cache.chunks[j];
     if (chunk.body.length === 0) continue; // a lone sample (segment start) has nothing to draw yet
     chunk.bodyEl = <path key={"tb" + j} d={chunk.body.join("")} />; // fill inherited from the render group (dark grid vs site plan)
-    chunk.wheelEl = <g key={"tw" + j}>{wheels.map((w, k) => trailWheelPolyline(w, chunk.pts[k].join(" "), w.key))}</g>;
     chunk.sweptEl = <path key={"ts" + j} d={chunk.swept.join("")} fill={COL.wheelTrail} />;
   }
   cache.bodyEls = cache.chunks.map((c) => c.bodyEl).filter(Boolean);
-  cache.wheelEls = cache.chunks.map((c) => c.wheelEl).filter(Boolean);
   cache.sweptEls = cache.chunks.map((c) => c.sweptEl).filter(Boolean);
   return cache;
 }
@@ -1567,10 +1559,6 @@ export default function BusSteeringSimulator() {
   const [showGeom, setShowGeom] = useState(false);
   const [showDims, setShowDims] = useState(false);
   const [showLookAhead, setShowLookAhead] = useState(false); // trail-mode look-ahead wheel paths (see lookAheads)
-  // Trail-mode wheel trail, two independent layers: wheel 1/2/3/6 track lines, and the swept
-  // wheel 1-2 / 3-6 bands. The body swept area is always shown.
-  const [showWheelLines, setShowWheelLines] = useState(true);
-  const [showWheelSwept, setShowWheelSwept] = useState(true);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   // Collapsed by default so the always-visible column (radius grid, steering/throttle, bus photo)
   // fits within a single laptop screen height without scrolling — the keyboard shortcut list isn't
@@ -1691,7 +1679,30 @@ export default function BusSteeringSimulator() {
   // React attaches wheel handlers passively — calling preventDefault() from a JSX onWheel prop is a
   // no-op (and logs a warning) in modern React, and without it the page itself scrolls while the
   // user is trying to zoom the map.
-  const [zoom, setZoom] = useState(2); // ~200% on load; scroll-wheel/Recenter/reset-click still target 1 (100%)
+  const [zoom, setZoom] = useState(DEFAULT_ZOOM); // default on load; Reset/zoom-pill/Leave-Trail-off all return to DEFAULT_ZOOM
+  // Mouse-drag pan: a screen-space (viewBox units) offset added on top of the auto-framed view.
+  // Zeroed by Reset and by turning Leave Trail off.
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [panning, setPanning] = useState(false);
+  const panDragRef = useRef(null);
+  function onMapPointerDown(e) {
+    if (e.button !== 0) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    panDragRef.current = { px: e.clientX, py: e.clientY, k: r.width > 0 ? vbSize.w / r.width : 1 };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setPanning(true);
+  }
+  function onMapPointerMove(e) {
+    const d = panDragRef.current;
+    if (!d) return;
+    const dx = (e.clientX - d.px) * d.k, dy = (e.clientY - d.py) * d.k;
+    d.px = e.clientX; d.py = e.clientY;
+    setPan((p) => ({ x: p.x + dx, y: p.y + dy }));
+  }
+  function onMapPointerUp() {
+    panDragRef.current = null;
+    setPanning(false);
+  }
   useEffect(() => {
     const el = mapWrapperRef.current;
     if (!el) return;
@@ -1706,7 +1717,7 @@ export default function BusSteeringSimulator() {
 
   // Trail display mode: paints the corridor the vehicle has actually driven, rather than just the
   // instantaneous turning circle. See docs/trail-display-mode.md for the design.
-  const [trailMode, setTrailMode] = useState(true);
+  const [trailMode, setTrailMode] = useState(false);
   // S/M/L trail-recording/boundary square half-extent (see TRAIL_SIZE_PRESETS), adjustable in
   // Advanced settings. Changing it doesn't retroactively affect an already-recorded trail — only
   // where the boundary itself is drawn and where the governor/auto-steer/sampling cutoff sits.
@@ -1934,7 +1945,7 @@ export default function BusSteeringSimulator() {
       appCommit: __APP_COMMIT__, // build-time git commit (see vite.config.js) — traces a saved trail back to the code that produced it
       vehicle: { Lfd, Ldt, Fo, Ro, Wb, Tw },
       controls: { steerInput, tagRatio, lockoutOn, lockoutSpeed },
-      display: { showGeom, showDims, advancedOpen, viewMode, trailMode, showWheelLines, showWheelSwept, showLookAhead },
+      display: { showGeom, showDims, advancedOpen, viewMode, trailMode, showLookAhead },
       pose,
       trail: trailRef.current,
     };
@@ -1978,20 +1989,9 @@ export default function BusSteeringSimulator() {
 
     setShowGeom(!!d.showGeom);
     setShowDims(!!d.showDims);
-    // Older saves have a showWheelTraces boolean (lines on/off) instead, or predate both.
     setShowLookAhead(d.showLookAhead !== false); // on unless explicitly saved off (older saves predate the toggle)
-    // Older saves have a single wheelTraces style ("off"/"lines"/"swept"), or before that a
-    // showWheelTraces boolean (lines on/off), or neither.
-    if (typeof d.showWheelLines === "boolean" || typeof d.showWheelSwept === "boolean") {
-      setShowWheelLines(d.showWheelLines !== false);
-      setShowWheelSwept(!!d.showWheelSwept);
-    } else if (typeof d.wheelTraces === "string") {
-      setShowWheelLines(d.wheelTraces === "lines");
-      setShowWheelSwept(d.wheelTraces === "swept");
-    } else {
-      setShowWheelLines(d.showWheelTraces !== false);
-      setShowWheelSwept(false);
-    }
+    // Older saves also carry showWheelLines/showWheelSwept/wheelTraces/showWheelTraces — those
+    // toggles are gone (the trail always shows the body and swept-wheelbase fills), so ignored.
     setAdvancedOpen(!!d.advancedOpen);
     setViewMode(d.viewMode === "bus" ? "bus" : "circle");
     setTrailMode(!!d.trailMode);
@@ -3104,8 +3104,8 @@ export default function BusSteeringSimulator() {
     : zoom;
   const zoomedView = {
     scale: autoView.scale * zoomFactor,
-    originX: vbSize.w / 2 + (autoView.originX - vbSize.w / 2) * zoomFactor,
-    originY: vbSize.h / 2 + (autoView.originY - vbSize.h / 2) * zoomFactor,
+    originX: vbSize.w / 2 + (autoView.originX - vbSize.w / 2) * zoomFactor + pan.x,
+    originY: vbSize.h / 2 + (autoView.originY - vbSize.h / 2) * zoomFactor + pan.y,
   };
 
   // Recenter blends in on top of everything else: pose/zoom have already reset by the time this
@@ -3286,14 +3286,7 @@ export default function BusSteeringSimulator() {
   const lastTrailSample = trailSamples[trailSamples.length - 1];
   const showTrailCap = trailMode && lastTrailSample && !trailPaused;
   const bodyCapD = showTrailCap ? trailHullPathD(trailBodyCorners(geom), samplePose(lastTrailSample), pose) : null;
-  const wheelCapEls = showTrailCap && showWheelLines
-    ? trailWheels(geom).map((w) => trailWheelPolyline(
-        w,
-        `${worldPt(poseTransform(w.local, samplePose(lastTrailSample)))} ${worldPt(poseTransform(w.local, pose))}`,
-        "cap" + w.key,
-      ))
-    : null;
-  const sweptCapD = showTrailCap && showWheelSwept ? trailWheelSweptPathD(trailWheels(geom), samplePose(lastTrailSample), pose) : null;
+  const sweptCapD = showTrailCap ?trailWheelSweptPathD(trailWheels(geom), samplePose(lastTrailSample), pose) : null;
 
   // Preview: unfilled lines only, no shaded corridor — a dashed centreline (the drive axle's own
   // path, dash-dot-dash) plus dotted front wheel tracks (more transparent since they're the
@@ -3402,6 +3395,8 @@ export default function BusSteeringSimulator() {
         select.btn option{ background:#14202b; color:#eaf2f8; text-transform:none; }
         .btnOn{ background:#ffb937; color:#0b1c30; border-color:#ffb937; font-weight:600; }
         .btnFloat:not(.btnOn){ background:rgba(11,28,48,0.9); border-color:rgba(200,225,245,0.35); }
+        .btn:disabled{ opacity:0.35; cursor:not-allowed; }
+        .btn:disabled:active{ transform:none; }
       `}</style>
 
       {/* header */}
@@ -3459,7 +3454,11 @@ export default function BusSteeringSimulator() {
         >
         <svg
           viewBox={`0 0 ${vbSize.w} ${vbSize.h}`}
-          style={{ width: "100%", height: "100%", background: COL.panelAlt, borderRadius: 4, border: "1px solid rgba(200,225,245,0.14)", overflow: "hidden" }}
+          onPointerDown={onMapPointerDown}
+          onPointerMove={onMapPointerMove}
+          onPointerUp={onMapPointerUp}
+          onPointerCancel={onMapPointerUp}
+          style={{ cursor: panning ? "grabbing" : "grab", touchAction: "none", width: "100%", height: "100%", background: COL.panelAlt, borderRadius: 4, border: "1px solid rgba(200,225,245,0.14)", overflow: "hidden" }}
         >
           <defs>
             {/* x/y anchor the tile to the world origin (screen position (originX,originY) is where
@@ -3672,28 +3671,19 @@ export default function BusSteeringSimulator() {
             </>
           ))}
 
-          {/* swept wheel trail: filled bands between wheels 1-2 and 3-6, under the wheel lines
-              (both can show at once — the lines then edge the bands). Opacity on the group, not
-              each path, so overlapping hulls (and the two bands where they cross) union into one
-              even shade instead of stacking darker. */}
-          {trailCache && showWheelSwept && (
+          {/* swept wheelbase trail: filled bands between wheels 1-2 and 3-6 (always on with the
+              trail — the recorded version of the static swept-wheelbase area). Opacity on the
+              group, not each path, so overlapping hulls (and the two bands where they cross) union
+              into one even shade instead of stacking darker. */}
+          {trailCache && (
             <g transform={trailWorldTransform} opacity="0.85">
               {trailCache.sweptEls}
               {sweptCapD && <path d={sweptCapD} fill={COL.wheelTrail} />}
             </g>
           )}
-          {/* trail: one solid line per wheel track (1, 2, 3, 6), one grey for the front pair and a
-              darker one for 3/6 — world-space under trailWorldTransform, hence the non-scaling
-              stroke (otherwise a 1.6 "px" stroke would be 1.6 metres wide). */}
-          {trailCache && showWheelLines && (
-            <g transform={trailWorldTransform}>
-              {trailCache.wheelEls}
-              {wheelCapEls}
-            </g>
-          )}
 
-          {/* optional geometry construction lines */}
-          {showGeom && !geom.isStraight && wheelDefs.map((w) => {
+          {/* optional geometry construction lines (not while leaving a trail) */}
+          {showGeom && !trailMode && !geom.isStraight && wheelDefs.map((w) => {
             const wc = poseTransform(w.center, pose);
             const s = toScreen(displayedView, wc);
             return <line key={"g" + w.key} x1={Cscreen.x} y1={Cscreen.y} x2={s.x} y2={s.y} stroke="rgba(200,225,245,0.18)" strokeWidth="0.8" />;
@@ -3701,7 +3691,7 @@ export default function BusSteeringSimulator() {
 
           {/* front overhang (#1/#2, frontOverhang1/frontOverhang2) and tail-swing (#7/#8) dimension lines — radial, so
               perpendicular to each wheel's own arc, from the body corner to that wheel's path */}
-          {showDims && lookAheads && !geom.isStraight && (() => {
+          {showDims && !trailMode && !geom.isStraight && (() => {
             const dims = [
               { corner: geom.bodyCorners.FL, radius: geom.radii.frontL, color: COL.front, value: geom.frontOverhang1 },
               { corner: geom.bodyCorners.FR, radius: geom.radii.frontR, color: COL.front, value: geom.frontOverhang2 },
@@ -3900,9 +3890,7 @@ export default function BusSteeringSimulator() {
           {showRefRings && <LegendDot color={COL.pathOuter} label="Outer swept path (ref.)" />}
           {showRefRings && <LegendDot color={COL.pathInner} label="Tag inner path (ref.)" />}
           {showRefRings && <LegendDot color={COL.tailSwing} label="Tail swing (rear outer corner)" />}
-          {trailMode && showWheelLines && <LegendDot color={COL.wheelTrailFront} label="Trail — wheel 1/2 tracks" />}
-          {trailMode && showWheelLines && <LegendDot color={COL.wheelTrailRear} label="Trail — wheel 3/6 tracks" />}
-          {trailMode && showWheelSwept && <LegendDot color={COL.wheelTrail} label="Trail — wheel 1-2 / 3-6 swept" />}
+          {trailMode && <LegendDot color={COL.wheelTrailFront} label="Trail — swept wheelbase" />}
           {trailMode && <LegendDot color={mapImage ? COL.mapBodyTrail : COL.bodyTrail} label="Trail — body swept area" />}
           {trailMode && <LegendDot color={COL.trail} label={`Mapped area boundary (${boundaryAreaLabel(trailBoundHalf)})`} />}
           <div style={{ fontSize: 14, opacity: 0.7, marginTop: 2 }}>Offside = right (2, 5, 6, 8)</div>
@@ -3932,29 +3920,31 @@ export default function BusSteeringSimulator() {
           >
             Circle
           </button>
-          {(viewMode === "bus" || viewMode === "close" || viewMode === "trail") && (
+          {(
             <button
               onClick={() => {
                 setRecenterTransition({ fromView: displayedView, startTime: performance.now() });
                 setRecenterT(0);
                 poseRef.current = homePose(); // drive loop runs continuously — resync it directly, not just the state
                 setPose(homePose());
-                setZoom(1);
+                setZoom(DEFAULT_ZOOM);
+                setPan({ x: 0, y: 0 });
+                clearTrail();
               }}
-              title="Reset the vehicle back to its start point (the centre, or the site plan's start marker) and start heading, and reset zoom"
+              title="Reset: put the vehicle back at its start point and heading, clear the trail, and reset zoom and pan"
               style={{
                 fontFamily: "'Barlow Condensed',sans-serif", textTransform: "uppercase", letterSpacing: 0.6, fontSize: 15,
                 padding: "8px 12px", border: "none", cursor: "pointer",
                 background: "rgba(11,28,48,0.9)", color: COL.text, fontWeight: 400,
               }}
             >
-              Recenter
+              Reset
             </button>
           )}
         </div>
-        {zoom !== 1 && (
+        {Math.abs(zoom - DEFAULT_ZOOM) > 0.005 && (
           <button
-            onClick={() => setZoom(1)}
+            onClick={() => setZoom(DEFAULT_ZOOM)}
             title="Scroll-wheel zoom — click to reset to 100%"
             style={{
               position: "absolute", left: 10, bottom: 48,
@@ -3971,51 +3961,41 @@ export default function BusSteeringSimulator() {
           {/* Course / ML Autopilot buttons removed for now — see main CLAUDE.md / TagSimSteer
               CLAUDE.md for the ML training pipeline this drives; showCourse/controlMode state and
               the underlying effects are untouched, just not reachable from the UI at the moment. */}
-          <button className={"btn btnFloat" + (showGeom ? " btnOn" : "")} onClick={() => setShowGeom((v) => !v)} style={{ fontSize: 15, padding: "7px 12px", boxShadow: "0 2px 8px rgba(0,0,0,0.45)" }}>Construction</button>
-          <button className={"btn btnFloat" + (showDims ? " btnOn" : "")} onClick={() => setShowDims((v) => !v)} style={{ fontSize: 15, padding: "7px 12px", boxShadow: "0 2px 8px rgba(0,0,0,0.45)" }}>Dimensions</button>
+          {/* Two modes. Leave Trail OFF = the teaching view (swept areas, hatching): Construction and
+              Dimensions apply. Leave Trail ON = recording/driving view: Look-ahead and Clear apply.
+              All buttons always show; the ones that don't apply to the current mode are disabled
+              rather than hidden so the bar doesn't jump around. */}
+          <button disabled={trailMode} title={trailMode ? "Turn off Leave Trail to use" : "Show the reference rings and radial construction lines"} className={"btn btnFloat" + (showGeom && !trailMode ? " btnOn" : "")} onClick={() => setShowGeom((v) => !v)} style={{ fontSize: 15, padding: "7px 12px", boxShadow: "0 2px 8px rgba(0,0,0,0.45)" }}>Construction</button>
+          <button disabled={trailMode} title={trailMode ? "Turn off Leave Trail to use" : "Show the front-overhang and tail-swing dimension lines"} className={"btn btnFloat" + (showDims && !trailMode ? " btnOn" : "")} onClick={() => setShowDims((v) => !v)} style={{ fontSize: 15, padding: "7px 12px", boxShadow: "0 2px 8px rgba(0,0,0,0.45)" }}>Dimensions</button>
+          <div style={{ width: 1, background: "rgba(200,225,245,0.25)", margin: "2px 4px" }} />
           <button
             className={"btn btnFloat" + (trailMode ? " btnOn" : "")}
+            title="Leave a trail of where the bus has been (body and wheelbase swept areas) as you drive"
             onClick={() => {
+              if (trailMode) {
+                // Turning the trail off returns to the bus-centred default framing.
+                setRecenterTransition({ fromView: displayedView, startTime: performance.now() });
+                setRecenterT(0);
+                setPan({ x: 0, y: 0 });
+                selectViewMode("bus", DEFAULT_ZOOM);
+              } else {
+                selectViewMode("bus");
+              }
               setTrailMode((v) => !v);
-              if (!trailMode) selectViewMode("bus");
             }}
             style={{ fontSize: 15, padding: "7px 12px", boxShadow: "0 2px 8px rgba(0,0,0,0.45)" }}
           >
-            Trail
+            Leave Trail
           </button>
-          {trailMode && (
-            <button
-              className={"btn btnFloat" + (showWheelLines ? " btnOn" : "")}
-              onClick={() => setShowWheelLines((v) => !v)}
-              title="Show or hide the wheel 1, 2, 3 and 6 track lines"
-              style={{ fontSize: 15, padding: "7px 12px", boxShadow: "0 2px 8px rgba(0,0,0,0.45)" }}
-            >
-              Lines
-            </button>
-          )}
-          {trailMode && (
-            <button
-              className={"btn btnFloat" + (showWheelSwept ? " btnOn" : "")}
-              onClick={() => setShowWheelSwept((v) => !v)}
-              title="Show or hide the filled bands between wheels 1-2 and 3-6"
-              style={{ fontSize: 15, padding: "7px 12px", boxShadow: "0 2px 8px rgba(0,0,0,0.45)" }}
-            >
-              Swept
-            </button>
-          )}
-          {trailMode && (
-            <button
-              className={"btn btnFloat" + (showLookAhead ? " btnOn" : "")}
-              onClick={() => setShowLookAhead((v) => !v)}
-              title="Show or hide the look-aheads: wheel paths (1/2, 3/6, outer, tag-inner), tail swing, the centreline and the front-overhang/tail-swing dimension lines."
-              style={{ fontSize: 15, padding: "7px 12px", boxShadow: "0 2px 8px rgba(0,0,0,0.45)" }}
-            >
-              Look-ahead
-            </button>
-          )}
-          {trailMode && (
-            <button onClick={clearTrail} className="btn btnFloat" title="Clear the recorded trail" style={{ fontSize: 15, padding: "7px 12px", boxShadow: "0 2px 8px rgba(0,0,0,0.45)" }}>Clear</button>
-          )}
+          <button
+            disabled={!trailMode}
+            className={"btn btnFloat" + (showLookAhead && trailMode ? " btnOn" : "")}
+            onClick={() => setShowLookAhead((v) => !v)}
+            title={trailMode ? "Show or hide the look-aheads: wheel paths (1/2, 3/6, outer, tag-inner), tail swing and the centreline, ending 10 m beyond the nose." : "Turn on Leave Trail to use"}
+            style={{ fontSize: 15, padding: "7px 12px", boxShadow: "0 2px 8px rgba(0,0,0,0.45)" }}
+          >
+            Look-ahead
+          </button>
         </div>
         {trailMode && trailPaused && (
           <div style={{ position: "absolute", left: "50%", bottom: 40, transform: "translateX(-50%)", fontSize: 11, color: COL.tag, background: "rgba(10,26,44,0.85)", padding: "3px 8px", borderRadius: 3, whiteSpace: "nowrap" }}>
