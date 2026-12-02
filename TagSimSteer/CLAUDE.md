@@ -375,6 +375,15 @@ plus the swept-wheelbase fill; the per-wheel track lines no longer exist. Turnin
 hides the trail and pauses recording (it keeps the data) and eases the view back to the bus-centred
 default (Bus mode, `DEFAULT_ZOOM` = 1.8, pan zero).
 
+**Fence Autopilot parked; reset prompts instead.** The boundary auto-steer/governor ("Fence Autopilot")
+is switched off and its UI hidden by `FENCE_AUTOPILOT_FEATURE = false` (top of the JSX) while the sim is
+polished as a training tool; flip it to `true` to restore the state, C/R keys, banners, target markers and
+Desired readout. In its place, in trail mode: (1) leaving the mapped area auto-brakes the bus to a normal
+stop (Page Down ramp) and *then* shows a dialog — Reset / Keep going; (2) if the average frame time stays
+over `SLOW_FRAME_MS` (50 ms) for 3 s (a long trail), a "Trail is slowing things down" dialog offers
+Reset / Stop trail / Keep going (once per trail, re-armed by `clearTrail`). `resetAll()` (also the Reset
+button) stops the bus, resets pose/zoom/pan and clears the trail.
+
 **Reset / pan.** The bottom-left **Reset** button (always shown; replaces the old Recenter + Clear)
 puts the bus back at `homePose()`, clears the trail, and resets zoom to `DEFAULT_ZOOM` (1.8) and pan to zero, easing the
 camera via `recenterTransition`. **Pan** is mouse-drag on the map SVG (`pan` state, viewBox units,

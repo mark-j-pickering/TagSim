@@ -18,6 +18,10 @@ const CLOSE_RADIUS_M = 15; // 'B' key: close-up view radius around the bus, see 
 const CLOSE_FORWARD_BIAS = 1 / 3; // how far back from the front bumper (as a fraction of overall length) the close-up centres on
 const MIN_ZOOM = 0.02; // low enough to zoom out to roughly the full 1km² trail-recording area (S/M presets — see TRAIL_SIZE_PRESETS)
 const MAX_ZOOM = 6;
+// Fence Autopilot (boundary auto-steer + speed governor) is parked: switched off and its UI hidden
+// while the sim is polished as a training tool. Flip to true to bring it all back (state, keys, markers).
+const FENCE_AUTOPILOT_FEATURE = false;
+const SLOW_FRAME_MS = 50; // sustained average frame time (~20 fps) that triggers the "trail is slowing things down" prompt
 const DEFAULT_ZOOM = 1.8; // resting zoom on load, Reset, and when Leave Trail turns off
 // Imported site plans (see loadSitePlan) are plain raster images (PNG/JPEG/WebP). A raster
 // has no units of its own, so its scale comes from, in order of precedence:
@@ -1723,6 +1727,9 @@ export default function BusSteeringSimulator() {
   // where the boundary itself is drawn and where the governor/auto-steer/sampling cutoff sits.
   const [trailBoundHalf, setTrailBoundHalf] = useState(TRAIL_BOUND_HALF_DEFAULT);
   const [trailVersion, setTrailVersion] = useState(0); // bumped to force a re-render as samples accumulate
+  // Reset prompt: null | "boundary" (bus left the mapped area) | "slow" (trail is dragging the frame rate).
+  const [resetPrompt, setResetPrompt] = useState(null);
+  const slowDismissedRef = useRef(false); // "slow" prompt shown once per trail; re-armed by clearTrail
   const [trailPaused, setTrailPaused] = useState(false); // mirrors trailPausedRef, only for display
   // Mirrors boundaryLimitingRef, only for display — true whenever the boundary speed governor (see
   // boundaryGovernorCapKmh) is actively reducing speed this frame.
@@ -1733,7 +1740,7 @@ export default function BusSteeringSimulator() {
   // Mirrors fenceAutopilotEnabledRef, only for display — the master on/off for the whole Fence
   // Autopilot system (governor braking and turn/track steering both), on by default. 'C' turns it
   // off (and force-cancels any in-progress phase); 'R' turns it back on — see those keydown handlers.
-  const [fenceAutopilotEnabled, setFenceAutopilotEnabled] = useState(true);
+  const [fenceAutopilotEnabled, setFenceAutopilotEnabled] = useState(FENCE_AUTOPILOT_FEATURE);
   // Once true, stays true for the rest of the session — lets the Desired Heading readout keep
   // showing the last computed target (dimmed) between engagements instead of "—", while still
   // reading "—" before the very first engagement, when fenceLineRef is still unset.
@@ -1746,7 +1753,7 @@ export default function BusSteeringSimulator() {
   const trailCacheRef = useRef(null); // incremental trail geometry, see syncTrailCache
   const boundaryLimitingRef = useRef(false);
   const fenceAutopilotPhaseRef = useRef(null); // null | "turn" | "track" — see the "boundary auto-steer" comment above
-  const fenceAutopilotEnabledRef = useRef(true); // live source of truth for fenceAutopilotEnabled (state above mirrors it for display) — gates both the governor and the engage check in the drive loop; see the C/R keydown handlers
+  const fenceAutopilotEnabledRef = useRef(FENCE_AUTOPILOT_FEATURE); // live source of truth for fenceAutopilotEnabled (state above mirrors it for display) — gates both the governor and the engage check in the drive loop; see the C/R keydown handlers
   const fullyOutsideBoundaryRef = useRef(false); // edge-detector for "the bus has just fully left the mapped area" (all 4 body corners outside) — see the drive loop's own comment on why this fires once per crossing, not every frame spent outside
   const autoSteerStallSinceRef = useRef(null); // rAF timestamp (ms) the current stall started, or null — see AUTO_STEER_STALL_SPEED_KMH/AUTO_STEER_STALL_GIVEUP_MS
   const realizedSpeedKmhRef = useRef(0); // last frame's actually-integrated speed (arc length actually integrated / dt) — the stall check below watches this rather than the governor's commanded speed
@@ -1868,6 +1875,7 @@ export default function BusSteeringSimulator() {
   LfdRef.current = Lfd;
 
   function clearTrail() {
+    slowDismissedRef.current = false;
     trailRef.current = [];
     trailPausedRef.current = false;
     setTrailPaused(false);
@@ -1932,6 +1940,40 @@ export default function BusSteeringSimulator() {
     setPose(homePose());
     clearTrail();
   }, [Lfd, Ldt, Fo, Ro, Wb, Tw]);
+
+  // Reset prompts (training-tool behaviour, in place of the parked Fence Autopilot): leaving the
+  // mapped area, or a trail long enough to drag the frame rate down, offers a reset instead of
+  // silently pausing the trail / crawling.
+  useEffect(() => {
+    if (trailMode && trailPaused) {
+      // Brake to a normal stop (same ramp as Page Down); the dialog waits until the bus has stopped.
+      driveToTargetRef.current = null;
+      if (!brakeHeldRef.current && !autoBrakeRef.current) brakeHeldSinceRef.current = performance.now();
+      autoBrakeRef.current = true;
+      setResetPrompt((p) => p || "boundary");
+    } else setResetPrompt((p) => (p === "boundary" ? null : p));
+  }, [trailMode, trailPaused]);
+  useEffect(() => {
+    if (!trailMode) return;
+    let raf, last = performance.now(), ema = 16, slowSince = null;
+    function step(now) {
+      const dt = now - last;
+      last = now;
+      if (dt < 500) { // longer gaps are a hidden tab / debugger pause, not slowness
+        ema += (dt - ema) * 0.1;
+        if (ema > SLOW_FRAME_MS) {
+          if (slowSince == null) slowSince = now;
+          else if (now - slowSince > 3000 && !slowDismissedRef.current) {
+            slowDismissedRef.current = true;
+            setResetPrompt((p) => p || "slow");
+          }
+        } else slowSince = null;
+      }
+      raf = requestAnimationFrame(step);
+    }
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [trailMode]);
 
   // ---------- save / load (map + bus configuration) ----------
   // "Map" is the recorded trail (see docs/trail-display-mode.md) plus the bus's current position;
@@ -2271,7 +2313,7 @@ export default function BusSteeringSimulator() {
         // like Bus/Circle/'B' already do, rather than freezing a one-shot snapshot.
         e.preventDefault();
         selectViewModeRef.current("trail", 1);
-      } else if (e.key.toLowerCase() === "c" && !e.repeat) {
+      } else if (FENCE_AUTOPILOT_FEATURE && e.key.toLowerCase() === "c" && !e.repeat) {
         // Explicit "Cancel Autosteer" override. Distinct from cancelFenceAutopilot (called
         // automatically by ordinary steering input, see below): this is a dedicated kill switch, so
         // it interrupts even the "turn" phase (forceCancelFenceAutopilot, not cancelFenceAutopilot)
@@ -2282,7 +2324,7 @@ export default function BusSteeringSimulator() {
         fenceAutopilotEnabledRef.current = false;
         setFenceAutopilotEnabled(false);
         forceCancelFenceAutopilot();
-      } else if (e.key.toLowerCase() === "r" && !e.repeat) {
+      } else if (FENCE_AUTOPILOT_FEATURE && e.key.toLowerCase() === "r" && !e.repeat) {
         // Re-arm Fence Autopilot after an explicit 'C' cancel. On by default, so this only matters
         // after 'C' — doesn't force an immediate engagement, just lets the ordinary per-frame engage
         // check (see the "boundary auto-steer" comment) resume evaluating from here on.
@@ -3108,6 +3150,27 @@ export default function BusSteeringSimulator() {
     originY: vbSize.h / 2 + (autoView.originY - vbSize.h / 2) * zoomFactor + pan.y,
   };
 
+  // Full reset: bus back to its start pose, trail cleared, zoom/pan back to defaults (eased).
+  function resetAll() {
+    setRecenterTransition({ fromView: displayedView, startTime: performance.now() });
+    setRecenterT(0);
+    poseRef.current = homePose(); // drive loop runs continuously — resync it directly, not just the state
+    setPose(homePose());
+    driveToTargetRef.current = null; // stop the bus too, so it doesn't drive straight back out
+    autoBrakeRef.current = false;
+    setSpeed(0);
+    exitMlAutopilot();
+    forceCancelFenceAutopilot();
+    setSteerInput(0); // wheels straight, applied instantly (no ramp back from the old lock)
+    steerTargetRef.current = 0;
+    appliedSteerRef.current = 0;
+    setAppliedSteerInput(0);
+    setZoom(DEFAULT_ZOOM);
+    setPan({ x: 0, y: 0 });
+    clearTrail();
+    setResetPrompt(null);
+  }
+
   // Recenter blends in on top of everything else: pose/zoom have already reset by the time this
   // runs (see the Recenter button below), so zoomedView above is already the resting target —
   // this just eases the camera into it from the frozen pre-click snapshot instead of snapping.
@@ -3523,7 +3586,7 @@ export default function BusSteeringSimulator() {
               Both the reflected line and (during "turn") the incoming line the bus was tracking before
               this bounce (fencePrevLineRef) are drawn as bounded segments — anchor to that line's own
               far-side boundary crossing (lineBoundaryCrossing) — not infinite construction lines. */}
-          {trailMode && (() => {
+          {FENCE_AUTOPILOT_FEATURE && trailMode && (() => {
             const converged = fenceAutopilotPhase === "track" && fenceLineRef.current && crossTrackDistanceM(pose, fenceLineRef.current) < FENCE_CONVERGED_CROSS_TRACK_M;
             const frozen = fenceLineRef.current && (fenceAutopilotPhase === "turn" || (fenceAutopilotPhase === "track" && !converged));
             const approaching = !frozen && boundaryLimiting && prospectiveReflectionRef.current != null;
@@ -3922,15 +3985,7 @@ export default function BusSteeringSimulator() {
           </button>
           {(
             <button
-              onClick={() => {
-                setRecenterTransition({ fromView: displayedView, startTime: performance.now() });
-                setRecenterT(0);
-                poseRef.current = homePose(); // drive loop runs continuously — resync it directly, not just the state
-                setPose(homePose());
-                setZoom(DEFAULT_ZOOM);
-                setPan({ x: 0, y: 0 });
-                clearTrail();
-              }}
+              onClick={resetAll}
               title="Reset: put the vehicle back at its start point and heading, clear the trail, and reset zoom and pan"
               style={{
                 fontFamily: "'Barlow Condensed',sans-serif", textTransform: "uppercase", letterSpacing: 0.6, fontSize: 15,
@@ -4006,7 +4061,7 @@ export default function BusSteeringSimulator() {
             reducing speed this frame — suppressed once trailPaused or Fence Autopilot takes over
             (i.e. the boundary's already been reached, or the bus is already turning away from it),
             so only one of the three indicators shows at a time. */}
-        {trailMode && boundaryLimiting && !trailPaused && !fenceAutopilotPhase && (
+        {FENCE_AUTOPILOT_FEATURE && trailMode && boundaryLimiting && !trailPaused && !fenceAutopilotPhase && (
           <div style={{ position: "absolute", left: "50%", bottom: 40, transform: "translateX(-50%)", fontSize: 11, color: COL.trail, background: "rgba(10,26,44,0.85)", padding: "3px 8px", borderRadius: 3, whiteSpace: "nowrap" }}>
             Approaching mapped area limit — slowing
           </div>
@@ -4014,16 +4069,35 @@ export default function BusSteeringSimulator() {
         {/* Shown whenever "Fence Autopilot" — the user-facing name for the boundary auto-steer (see
             "boundary auto-steer" above) — is turning the bus away from a mapped-area wall ("turn"
             phase) or tracking the reflected line afterward ("track" phase). */}
-        {trailMode && fenceAutopilotPhase && !trailPaused && (
+        {FENCE_AUTOPILOT_FEATURE && trailMode && fenceAutopilotPhase && !trailPaused && (
           <div style={{ position: "absolute", left: "50%", bottom: 40, transform: "translateX(-50%)", fontSize: 11, color: COL.trail, background: "rgba(10,26,44,0.85)", padding: "3px 8px", borderRadius: 3, whiteSpace: "nowrap" }}>
             Fence Autopilot — {fenceAutopilotPhase === "turn" ? "steering away from mapped area limit" : "tracking reflected line"}
           </div>
         )}
         {/* Shown after an explicit 'C' cancel — the whole Fence Autopilot system (governor braking
             included, not just turn/track steering) is off until 'R' re-arms it. */}
-        {trailMode && !fenceAutopilotEnabled && !trailPaused && (
+        {FENCE_AUTOPILOT_FEATURE && trailMode && !fenceAutopilotEnabled && !trailPaused && (
           <div style={{ position: "absolute", left: "50%", bottom: 40, transform: "translateX(-50%)", fontSize: 11, color: COL.alert, background: "rgba(10,26,44,0.85)", padding: "3px 8px", borderRadius: 3, whiteSpace: "nowrap" }}>
             Fence Autopilot — OFF (press R to re-arm)
+          </div>
+        )}
+        {resetPrompt && (resetPrompt !== "boundary" || speed < 0.5) && (
+          <div style={{ position: "absolute", left: "50%", top: "38%", transform: "translate(-50%, -50%)", width: 340, background: "rgba(10,26,44,0.96)", border: "1px solid " + COL.amber, borderRadius: 6, padding: "14px 16px", boxShadow: "0 6px 24px rgba(0,0,0,0.6)", textAlign: "center" }}>
+            <div style={{ fontFamily: "'Barlow Condensed',sans-serif", textTransform: "uppercase", letterSpacing: 0.8, fontSize: 18, color: COL.amber, marginBottom: 6 }}>
+              {resetPrompt === "boundary" ? "Left the mapped area" : "Trail is slowing things down"}
+            </div>
+            <div style={{ fontSize: 13, color: COL.text, lineHeight: 1.45, marginBottom: 12 }}>
+              {resetPrompt === "boundary"
+                ? "The bus has driven outside the " + boundaryAreaLabel(trailBoundHalf) + " mapped area, so it has been brought to a stop and the trail has stopped recording. Reset to start again?"
+                : "The recorded trail is getting long and the simulator is running slowly. Reset to clear it, or stop leaving a trail."}
+            </div>
+            <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+              <button className="btn btnOn" onClick={resetAll} style={{ fontSize: 14, padding: "6px 14px" }}>Reset</button>
+              {resetPrompt === "slow" && (
+                <button className="btn" onClick={() => { setTrailMode(false); setResetPrompt(null); }} style={{ fontSize: 14, padding: "6px 14px" }}>Stop trail</button>
+              )}
+              <button className="btn" onClick={() => setResetPrompt(null)} style={{ fontSize: 14, padding: "6px 14px" }}>Keep going</button>
+            </div>
           </div>
         )}
         {/* Day-to-day driving is the up/down arrow keys (see the drive-loop physics above); this
@@ -4083,8 +4157,8 @@ export default function BusSteeringSimulator() {
               <div>A — Smoothly zoom to fit the recorded trail (resets zoom to 100%)</div>
               <div>M — Smoothly zoom to fit the mapped-area boundary (trail mode only, resets zoom to 100%)</div>
               <div>B — Close-up {CLOSE_RADIUS_M}m view, tracking the bus (biased toward what's ahead)</div>
-              <div>C — Cancel Autosteer (trail mode only) — turns Fence Autopilot off outright, even mid-turn</div>
-              <div>R — Re-arm Autosteer after a 'C' cancel (on by default, so this only matters after 'C')</div>
+              {FENCE_AUTOPILOT_FEATURE && <div>C — Cancel Autosteer (trail mode only) — turns Fence Autopilot off outright, even mid-turn</div>}
+              {FENCE_AUTOPILOT_FEATURE && <div>R — Re-arm Autosteer after a 'C' cancel (on by default, so this only matters after 'C')</div>}
               <div>Automatic — handbrake sets {HANDBRAKE_ENGAGE_DELAY_MS / 1000}s after coming to rest, releases on pulling away</div>
             </div>
           </Collapsible>
@@ -4122,11 +4196,11 @@ export default function BusSteeringSimulator() {
                   rather than disappearing; only ever shows "—" before the very first engagement of
                   the session, when there's no computed target yet at all. */}
               <div style={{ display: "flex", gap: 14, marginTop: 6 }}>
-                <HeadingReadout
+                {FENCE_AUTOPILOT_FEATURE && <HeadingReadout
                   label="Desired"
                   value={autoSteerEverEngaged ? fmt(headingDegDisplay(fenceLineRef.current.theta), 1) + "°" : "—"}
                   accent={fenceAutopilotPhase ? COL.trail : COL.textDim}
-                />
+                />}
                 <HeadingReadout label="Actual" value={fmt(headingDegDisplay(pose.theta), 1) + "°"} />
               </div>
             </div>
