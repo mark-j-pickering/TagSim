@@ -381,6 +381,7 @@ function arcPathFromWorldSweep(cx, cy, r, a0, worldDelta) {
   return `M ${x0} ${y0} A ${r} ${r} 0 ${largeArc} ${sweep} ${x1} ${y1}`;
 }
 
+const HERO_TYRE_OUTLINE = "#ff4fd8"; // outline of the #3 and #6 (outer drive) tyres, so they stand out
 const FRONT_HATCH_COL = "#26913f"; // front-overhang crosshatch (static teaching view), darker green
 const TAIL_HATCH_COL ="#ff4d5e"; // tail-swing crosshatch (static teaching view)
 function longBandPoints(yLo, yHi, pose, view) {
@@ -3227,7 +3228,7 @@ export default function BusSteeringSimulator() {
   // Icon is the supplied artwork (DRIVER_ICON_IMG above), sized from a fixed real-world width so
   // it scales with the vehicle and view zoom like the mirror/lights, rather than staying a fixed
   // screen size.
-  const driverLocal = { x: geom.Lfd + geom.Fo - 0.80, y: -(halfWbody - 0.4) };
+  const driverLocal = { x: geom.Lfd + geom.Fo - 1.18, y: -(halfWbody - 0.4) };
   const driverScreen = toScreen(displayedView, poseTransform(driverLocal, pose));
   const DRIVER_ICON_WORLD_W = 0.6875; // metres (0.55 * 1.25)
   const driverIconScreenW = DRIVER_ICON_WORLD_W * displayedView.scale;
@@ -3839,8 +3840,8 @@ export default function BusSteeringSimulator() {
                 points={ptsToPath(w.screen)}
                 fill={w.color}
                 opacity={hero ? 1 : 0.7}
-                stroke={hero ? "#eef6fb" : "#0b1c30"}
-                strokeWidth={hero ? 1.8 : 1}
+                stroke={hero ? HERO_TYRE_OUTLINE : "#0b1c30"}
+                strokeWidth={hero ? 2.2 : 1}
               />
             );
           })}
