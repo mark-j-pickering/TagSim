@@ -3522,7 +3522,7 @@ export default function BusSteeringSimulator() {
           onPointerMove={onMapPointerMove}
           onPointerUp={onMapPointerUp}
           onPointerCancel={onMapPointerUp}
-          style={{ cursor: panning ? "grabbing" : "grab", touchAction: "none", width: "100%", height: "100%", background: COL.panelAlt, borderRadius: 4, border: "1px solid rgba(200,225,245,0.14)", overflow: "hidden" }}
+          style={{ cursor: panning ? "grabbing" : "grab", touchAction: "none", userSelect: "none", WebkitUserSelect: "none", width: "100%", height: "100%", background: COL.panelAlt, borderRadius: 4, border: "1px solid rgba(200,225,245,0.14)", overflow: "hidden" }}
         >
           <defs>
             {/* x/y anchor the tile to the world origin (screen position (originX,originY) is where
