@@ -2194,13 +2194,11 @@ export default function BusSteeringSimulator() {
     };
     replaceMapImage({ url: URL.createObjectURL(file), ...placement });
     saveLastSitePlan({ blob: file, name: file.name, placement });
-    if (start) {
-      const p = { x: 0, y: 0, theta: start.theta };
-      poseRef.current = p; // drive loop runs continuously — resync it directly, not just the state
-      setPose(p);
-      setSpeed(0);
-      clearTrail();
-    }
+    // A newly loaded plan is a new starting context: the full reset (bus at the start pose — the
+    // start marker's heading, or straight up the plan without one — speed 0, steering straight,
+    // trail cleared, zoom/pan defaults). startTheta is passed explicitly because mapImage state
+    // hasn't updated yet in this closure, so homePose() would still use the old plan's heading.
+    resetAll(placement.startTheta);
   }
 
   function startHorn() {
@@ -3152,11 +3150,12 @@ export default function BusSteeringSimulator() {
   };
 
   // Full reset: bus back to its start pose, trail cleared, zoom/pan back to defaults (eased).
-  function resetAll() {
+  function resetAll(startTheta) {
+    const home = typeof startTheta === "number" ? { x: 0, y: 0, theta: startTheta } : homePose();
     setRecenterTransition({ fromView: displayedView, startTime: performance.now() });
     setRecenterT(0);
-    poseRef.current = homePose(); // drive loop runs continuously — resync it directly, not just the state
-    setPose(homePose());
+    poseRef.current = home; // drive loop runs continuously — resync it directly, not just the state
+    setPose(home);
     driveToTargetRef.current = null; // stop the bus too, so it doesn't drive straight back out
     autoBrakeRef.current = false;
     setSpeed(0);
@@ -4004,7 +4003,7 @@ export default function BusSteeringSimulator() {
           </button>
           {(
             <button
-              onClick={resetAll}
+              onClick={() => resetAll()}
               title="Reset: put the vehicle back at its start point and heading, clear the trail, and reset zoom and pan"
               style={{
                 fontFamily: "'Barlow Condensed',sans-serif", textTransform: "uppercase", letterSpacing: 0.6, fontSize: 15,
@@ -4111,7 +4110,7 @@ export default function BusSteeringSimulator() {
                 : "The recorded trail is getting long and the simulator is running slowly. Reset to clear it, or stop leaving a trail."}
             </div>
             <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-              <button className="btn btnOn" onClick={resetAll} style={{ fontSize: 14, padding: "6px 14px" }}>Reset</button>
+              <button className="btn btnOn" onClick={() => resetAll()} style={{ fontSize: 14, padding: "6px 14px" }}>Reset</button>
               {resetPrompt === "slow" && (
                 <button className="btn" onClick={() => { setTrailMode(false); setResetPrompt(null); }} style={{ fontSize: 14, padding: "6px 14px" }}>Stop trail</button>
               )}
