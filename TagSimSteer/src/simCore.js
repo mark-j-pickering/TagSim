@@ -72,7 +72,7 @@ export function computeGeometry(params) {
   };
 
   let C = null, outerRadius = 0, radii = {}, offTracking = null, turningDiameter = null, frontOuterWheelRadius = 0;
-  let mow1 = 0, mow2 = 0, tailSwing7 = 0, tailSwing8 = 0;
+  let frontOverhang1 = 0, frontOverhang2 = 0, tailSwing7 = 0, tailSwing8 = 0;
   const w3Center = { x: 0, y: halfT + DUAL_GAP / 2 };
   const w4Center = { x: 0, y: halfT - DUAL_GAP / 2 };
   const w6Center = { x: 0, y: -halfT - DUAL_GAP / 2 };
@@ -100,8 +100,8 @@ export function computeGeometry(params) {
     frontOuterWheelRadius = Math.max(
       ...Object.keys(radii).filter((k) => k.startsWith("frontL_corner") || k.startsWith("frontR_corner")).map((k) => radii[k])
     );
-    mow1 = radii.frontL - radii.FL;
-    mow2 = radii.frontR - radii.FR;
+    frontOverhang1 = radii.frontL - radii.FL;
+    frontOverhang2 = radii.frontR - radii.FR;
     tailSwing7 = radii.RL - radii.tagL;
     tailSwing8 = radii.RR - radii.tagR;
   }
@@ -111,7 +111,7 @@ export function computeGeometry(params) {
   return {
     isStraight, deltaFdeg, deltaF, R, idealDeltaT, appliedDeltaT, tagLocked, scrubDeg,
     bodyCorners, wheelCenters, C, radii, outerRadius, offTracking, turningDiameter, frontOuterWheelRadius,
-    mow1, mow2, tailSwing7, tailSwing8,
+    frontOverhang1, frontOverhang2, tailSwing7, tailSwing8,
     straightHalfExtent, Lfd, Ldt, Fo, Ro, Wb, Tw,
   };
 }

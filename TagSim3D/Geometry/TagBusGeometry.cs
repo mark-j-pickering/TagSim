@@ -137,8 +137,8 @@ namespace TagSim3D.Geometry
         public double? TurningDiameter;
         public double FrontOuterWheelRadius;
 
-        /// <summary>"Mowing the grass": how far body corner FL/FR swings past wheel 1/2's own path.</summary>
-        public double Mow1, Mow2;
+        /// <summary>"Front overhang": how far body corner FL/FR swings past wheel 1/2's own path.</summary>
+        public double FrontOverhang1, FrontOverhang2;
         /// <summary>Tail swing: how far body corner RL/RR sits from tag wheel 7/8's own path.</summary>
         public double TailSwing7, TailSwing8;
 
@@ -188,7 +188,7 @@ namespace TagSim3D.Geometry
 
         /// <summary>
         /// Evaluate steady-state cornering geometry for one instant: wheel/body positions, turn
-        /// radius, off-tracking, mow1/mow2, tailSwing7/8, scrub angle. Pure function, no state.
+        /// radius, off-tracking, frontOverhang1/frontOverhang2, tailSwing7/8, scrub angle. Pure function, no state.
         /// </summary>
         public static GeometryResult Compute(BusParams p, SteeringInput s)
         {
@@ -285,10 +285,10 @@ namespace TagSim3D.Geometry
                         frontOuter = Math.Max(frontOuter, kv.Value);
                 result.FrontOuterWheelRadius = frontOuter;
 
-                // "Mowing the grass": how far the front overhang corner (FL/FR) swings past its own
+                // "Front overhang": how far the front corner (FL/FR) swings past its own
                 // wheel's path (1 or 2) — positive means the nose cuts in beyond where that wheel tracks.
-                result.Mow1 = result.Radii["frontL"] - result.Radii["FL"];
-                result.Mow2 = result.Radii["frontR"] - result.Radii["FR"];
+                result.FrontOverhang1 = result.Radii["frontL"] - result.Radii["FL"];
+                result.FrontOverhang2 = result.Radii["frontR"] - result.Radii["FR"];
                 // Tail swing: how far each rear corner sits from its own same-side tag wheel's path
                 // (RL vs #7 nearside, RR vs #8 offside).
                 result.TailSwing7 = result.Radii["RL"] - result.Radii["tagL"];

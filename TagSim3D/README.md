@@ -10,7 +10,7 @@ picking/setting up a 3D engine so it isn't blocked on that decision.
   `computeGeometry` from `TagSimSteer/tag-steering-simulator.jsx`: given the
   bus's fixed dimensions and a steer angle/tag-ratio/lockout/speed, it
   returns wheel and body-corner positions, turn radius, off-tracking,
-  mow1/mow2, tailSwing7/8, and scrub angle. No rendering, no engine types —
+  frontOverhang1/frontOverhang2, tailSwing7/8, and scrub angle. No rendering, no engine types —
   see the file header for the exact conventions preserved from the JS
   source (chassis-local frame, wheel numbering, the `deltaFDeg == 0` exact
   straight-ahead rule, sign convention).
