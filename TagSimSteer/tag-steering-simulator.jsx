@@ -3830,8 +3830,8 @@ export default function BusSteeringSimulator() {
             <polygon key={g.key} points={ptsToPath(g.screen)} fill="none" stroke={COL.tag} strokeOpacity="0.35" strokeDasharray="3 3" strokeWidth="1.4" />
           ))}
 
-          {/* wheels */}
-          {wheelScreens.map((w) => {
+          {/* wheels — #3 and #6 drawn last so their outlines sit on top of the adjacent #4/#5 */}
+          {[...wheelScreens.filter((w) => w.num !== 3 && w.num !== 6), ...wheelScreens.filter((w) => w.num === 3 || w.num === 6)].map((w) => {
             const hero = w.num === 3 || w.num === 6;
             return (
               <polygon
