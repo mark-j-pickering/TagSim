@@ -381,7 +381,7 @@ function arcPathFromWorldSweep(cx, cy, r, a0, worldDelta) {
   return `M ${x0} ${y0} A ${r} ${r} 0 ${largeArc} ${sweep} ${x1} ${y1}`;
 }
 
-const FRONT_HATCH_COL = "#3fbf5f"; // front-overhang crosshatch (static teaching view), mid green
+const FRONT_HATCH_COL = "#26913f"; // front-overhang crosshatch (static teaching view), darker green
 const TAIL_HATCH_COL ="#ff4d5e"; // tail-swing crosshatch (static teaching view)
 function longBandPoints(yLo, yHi, pose, view) {
   const corners = [
@@ -1332,7 +1332,7 @@ function playSound(url) {
 const COL = {
   bg: "#0b1c30", panel: "#0e2338", panelAlt: "#0a1a2c",
   grid: "rgba(200,225,245,0.05)", gridMajor: "rgba(200,225,245,0.10)",
-  outline: "#eef6fb", outlineFill: "rgba(238,246,251,0.045)",
+  outline: "#eef6fb", outlineFill: "rgba(245,249,252,0.6)", busOutline: "#1f7fd8", // busOutline: the bus body edge only (outline is shared by guides/markers)
   front: "#ffb937", drive: "#8fa9bd", tag: "#ff7a56",
   pathOuter: "#7fd1e0", pathInner: "#ff7a56", dim: "#9fc3db",
   tailSwing: "#ffd166",
@@ -1342,7 +1342,7 @@ const COL = {
   // Over a site plan (light aerial/drawing background) the near-transparent body and pale green
   // trail above vanish, so the bus goes near-solid navy and the body swept area chocolate brown —
   // at 0.7 opacity it reads as a solid tinted band over grey asphalt, white markings and greenery.
-  mapBusFill: "rgba(22,50,79,0.9)",
+  mapBusFill: "rgba(245,249,252,0.65)",
   mapBodyTrail: "#7b3f00", // chocolate brown, drawn at 0.7 group opacity
   wheelTrail: "#3d434a", // swept wheel-pair bands (wheels 1-2 and 3-6), one colour for both — dark asphalt grey
   // Trail wheel lines: one grey per axle, lighter and darker shades of the swept-band grey above.
@@ -3399,7 +3399,7 @@ export default function BusSteeringSimulator() {
     `M ${Cscreen.x - rOut} ${Cscreen.y} A ${rOut} ${rOut} 0 1 0 ${Cscreen.x + rOut} ${Cscreen.y} A ${rOut} ${rOut} 0 1 0 ${Cscreen.x - rOut} ${Cscreen.y} Z ` +
     `M ${Cscreen.x - rIn} ${Cscreen.y} A ${rIn} ${rIn} 0 1 0 ${Cscreen.x + rIn} ${Cscreen.y} A ${rIn} ${rIn} 0 1 0 ${Cscreen.x - rIn} ${Cscreen.y} Z`;
   const bodySweptFill = mapImage ? COL.mapBodyTrail : COL.bodyTrail;
-  const bodySweptOpacity = mapImage ? 0.5 : 0.16;
+  const bodySweptOpacity = mapImage ? 0.5 : 0.14;
   function previewLinePoints(poses, offsetX, offsetY) {
     return poses.map((p) => toScreen(displayedView, poseTransform({ x: offsetX, y: offsetY }, p))).map((s) => `${s.x},${s.y}`).join(" ");
   }
@@ -3690,12 +3690,12 @@ export default function BusSteeringSimulator() {
           {!trailMode && (geom.isStraight ? (
             <>
               <polygon points={longBandPoints(-geom.Wb / 2, geom.Wb / 2, pose, displayedView)} fill={bodySweptFill} fillOpacity={bodySweptOpacity} stroke={bodySweptFill} strokeOpacity="0.55" strokeWidth="1" />
-              <polygon points={longBandPoints(-bandHalfY, bandHalfY, pose, displayedView)} fill={COL.wheelTrail} fillOpacity="0.85" stroke={COL.wheelTrailFront} strokeOpacity="0.6" strokeWidth="1" />
+              <polygon points={longBandPoints(-bandHalfY, bandHalfY, pose, displayedView)} fill={COL.wheelTrail} fillOpacity="0.55" stroke={COL.wheelTrailFront} strokeOpacity="0.6" strokeWidth="1" />
             </>
           ) : (
             <>
               <path fillRule="evenodd" d={annulusD(R_bodyOuter_px, R_bodyInner_px)} fill={bodySweptFill} fillOpacity={bodySweptOpacity} stroke={bodySweptFill} strokeOpacity="0.55" strokeWidth="1" />
-              <path fillRule="evenodd" d={annulusD(R_bandOuter_px, R_bandInner_px)} fill={COL.wheelTrail} fillOpacity="0.85" stroke={COL.wheelTrailFront} strokeOpacity="0.6" strokeWidth="1" />
+              <path fillRule="evenodd" d={annulusD(R_bandOuter_px, R_bandInner_px)} fill={COL.wheelTrail} fillOpacity="0.55" stroke={COL.wheelTrailFront} strokeOpacity="0.6" strokeWidth="1" />
               {/* tail swing: only the part of the rear body (behind the tag axle) that lies outside
                   the outer tag wheel's path — the annulus out to the rear corner's path, clipped to
                   the rear overhang rectangle and drawn as red crosshatch. */}
@@ -3711,9 +3711,6 @@ export default function BusSteeringSimulator() {
                   <line x1="0" y1="0" x2="7" y2="0" stroke={TAIL_HATCH_COL} strokeWidth="1.4" />
                 </pattern>
               </defs>
-              <g clipPath="url(#tailSwingClip)">
-                <path fillRule="evenodd" d={annulusD(Math.max(R_tailSwing_px, R_tagOuter_px), Math.min(R_tailSwing_px, R_tagOuter_px))} fill="url(#tailHatch)" />
-              </g>
               {/* front overhang: the mirror image at the nose — the part of the body ahead of the
                   front axle that lies outside the outer front wheel's path, green crosshatch. */}
               <defs>
@@ -3728,9 +3725,6 @@ export default function BusSteeringSimulator() {
                   <line x1="0" y1="0" x2="7" y2="0" stroke={FRONT_HATCH_COL} strokeWidth="1.4" />
                 </pattern>
               </defs>
-              <g clipPath="url(#frontOverhangClip)">
-                <path fillRule="evenodd" d={annulusD(Math.max(R_frontCorner_px, R_frontWheelOuter_px), Math.min(R_frontCorner_px, R_frontWheelOuter_px))} fill="url(#frontHatch)" />
-              </g>
             </>
           ))}
 
@@ -3770,7 +3764,31 @@ export default function BusSteeringSimulator() {
           })()}
 
           {/* vehicle body */}
-          <polygon points={ptsToPath(bodyScreen)} fill={mapImage ? COL.mapBusFill : COL.outlineFill} stroke={COL.outline} strokeWidth="2.2" strokeLinejoin="round" />
+          <polygon points={ptsToPath(bodyScreen)} fill={mapImage ? COL.mapBusFill : COL.outlineFill} stroke={COL.busOutline} strokeWidth="2.2" strokeLinejoin="round" />
+          {/* fleet number, in grey along the roof (reads rear-to-front, turning with the bus) */}
+          {(() => {
+            // centred between the 1st (front steer) and 2nd (drive) axles: chassis x = Lfd/2, y = 0
+            const mid = toScreen(displayedView, poseTransform({ x: geom.Lfd / 2, y: 0 }, pose));
+            const cx = mid.x, cy = mid.y;
+            const fx = (bodyScreen[0].x + bodyScreen[1].x) / 2 - (bodyScreen[2].x + bodyScreen[3].x) / 2;
+            const fy = (bodyScreen[0].y + bodyScreen[1].y) / 2 - (bodyScreen[2].y + bodyScreen[3].y) / 2;
+            const ang = (Math.atan2(fy, fx) * 180) / Math.PI;
+            return (
+              <text x={cx} y={cy} transform={`rotate(${ang} ${cx} ${cy})`} textAnchor="middle" dominantBaseline="central" fontFamily="'Barlow Condensed',sans-serif" fontWeight="700" fontSize={geom.Wb * displayedView.scale * 0.7} letterSpacing="0.12em" fill="rgba(110,120,132,0.75)" style={{ pointerEvents: "none", userSelect: "none" }}>9007</text>
+            );
+          })()}
+          {/* tail-swing and front-overhang crosshatch (patterns/clips defined in the static view above),
+              drawn over the bus body so the roof fill doesn't hide them */}
+          {!trailMode && !geom.isStraight && (
+            <>
+              <g clipPath="url(#tailSwingClip)">
+                <path fillRule="evenodd" d={annulusD(Math.max(R_tailSwing_px, R_tagOuter_px), Math.min(R_tailSwing_px, R_tagOuter_px))} fill="url(#tailHatch)" />
+              </g>
+              <g clipPath="url(#frontOverhangClip)">
+                <path fillRule="evenodd" d={annulusD(Math.max(R_frontCorner_px, R_frontWheelOuter_px), Math.min(R_frontCorner_px, R_frontWheelOuter_px))} fill="url(#frontHatch)" />
+              </g>
+            </>
+          )}
           {/* front cap accent line */}
           <line x1={bodyScreen[0].x} y1={bodyScreen[0].y} x2={bodyScreen[1].x} y2={bodyScreen[1].y} stroke={COL.front} strokeWidth="3" />
 
