@@ -176,12 +176,13 @@ ribbon polygons at the boundary.
   drive duals, shades of the swept-band grey — over a single
   translucent fill of the ground swept by the body (`COL.bodyTrail`, the
   convex hull of the four body corners at each pair of consecutive samples).
-  Independent **Lines** and **Swept** buttons show each layer (saved as
-  `showWheelLines`/`showWheelSwept`; older `wheelTraces`/`showWheelTraces`
-  saves still load). "Swept" is two filled bands, the 1–2 and 3–6 segments
+  **(Superseded 2026-12: the wheel track *lines* and the Lines/Swept buttons
+  are gone — the trail is now always the body fill plus the swept-wheelbase
+  fill, the recorded version of the static view's two swept areas. Older saves'
+  `showWheelLines`/`showWheelSwept`/`wheelTraces` keys are ignored.)**
+  The swept wheelbase is two filled bands, the 1–2 and 3–6 segments
   brushed along the trail (convex hull per sample pair, like the body), both
-  in `COL.wheelTrail`, drawn under the lines so with both on the lines edge
-  the bands.
+  in `COL.wheelTrail`.
   Opacity sits on the group so overlaps union rather than darken. This replaced an
   earlier version with three filled axle-corridor ribbons (drive, front,
   tag), which read as cluttered. Samples store only the pose (`poseX`, `poseY`, `theta`,
