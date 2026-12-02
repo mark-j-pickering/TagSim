@@ -63,7 +63,7 @@ Two bands per side, kept visually distinct since they mean different things:
   that side at each sample. Rendered in the existing hero colours
   (`COL.w3` lime / `COL.w6` violet).
 - **Overhang corridor** — the strip swept by the body but no wheel, using
-  the existing `mow1`/`mow2` (front corners) and `tailSwing7`/`tailSwing8`
+  the existing `frontOverhang1`/`frontOverhang2` (front corners) and `tailSwing7`/`tailSwing8`
   (rear corners) offsets. Rendered in the existing front/tag colours
   (amber/coral), at lower fill opacity or as a hatch, so it's legibly
   "nothing touched here, but the bus occupied this space."
@@ -244,7 +244,7 @@ ribbon polygons at the boundary.
   continuous with.
   A **Look-ahead** button (trail mode only, saved as `showLookAhead`) hides
   the look-aheads: the dotted wheel 1/2 tracks, wheel 3/6, the outer and
-  tag-inner arcs, the tail-swing arc and the mow/tail-swing dimension lines,
+  tag-inner arcs, the tail-swing arc and the front-overhang/tail-swing dimension lines,
   and the dashed centreline, plus their legend entries. The turn centre stays. Outside trail mode the full
   reference circles always show.
 - **History buffer**: `trailRef` (a `useRef` array of `{poseX, poseY,

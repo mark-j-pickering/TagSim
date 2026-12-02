@@ -235,7 +235,7 @@ function computeGeometry(params) {
   };
 
   let C = null, outerRadius = 0, radii = {}, offTracking = null, turningDiameter = null, frontOuterWheelRadius = 0;
-  let mow1 = 0, mow2 = 0, tailSwing7 = 0, tailSwing8 = 0;
+  let frontOverhang1 = 0, frontOverhang2 = 0, tailSwing7 = 0, tailSwing8 = 0;
   const w3Center = { x: 0, y: halfT + DUAL_GAP / 2 }; // leftmost (nearside outer)
   const w4Center = { x: 0, y: halfT - DUAL_GAP / 2 }; // nearside inner
   const w6Center = { x: 0, y: -halfT - DUAL_GAP / 2 }; // rightmost (offside outer)
@@ -267,10 +267,10 @@ function computeGeometry(params) {
     frontOuterWheelRadius = Math.max(
       ...Object.keys(radii).filter((k) => k.startsWith("frontL_corner") || k.startsWith("frontR_corner")).map((k) => radii[k])
     );
-    // "Mowing the grass": how far the front overhang corner (FL/FR) swings past its own wheel's
+    // "Front overhang" (formerly "mowing the grass"): how far the front overhang corner (FL/FR) swings past its own wheel's
     // path (1 or 2) — positive means the nose cuts in beyond where that wheel tracks.
-    mow1 = radii.frontL - radii.FL;
-    mow2 = radii.frontR - radii.FR;
+    frontOverhang1 = radii.frontL - radii.FL;
+    frontOverhang2 = radii.frontR - radii.FR;
     // Tail swing distance: how far each rear corner sits from its own same-side tag wheel's path
     // (RL vs #7 nearside, RR vs #8 offside) — whichever side is currently outside the curve reads
     // as the meaningful "swing" figure; the other reads the inside corner's tuck-in instead.
@@ -283,7 +283,7 @@ function computeGeometry(params) {
   return {
     isStraight, deltaFdeg, deltaF, R, idealDeltaT, appliedDeltaT, tagLocked, scrubDeg,
     bodyCorners, wheelCenters, C, radii, outerRadius, offTracking, turningDiameter, frontOuterWheelRadius,
-    mow1, mow2, tailSwing7, tailSwing8,
+    frontOverhang1, frontOverhang2, tailSwing7, tailSwing8,
     straightHalfExtent, Lfd, Ldt, Fo, Ro, Wb, Tw,
   };
 }
@@ -363,7 +363,7 @@ function longLineScreen(yOffset, pose, view) {
 // `toScreen`), which flips the sign of any angular delta but preserves its magnitude exactly, so
 // the screen-space sweep is simply -worldDelta with no wrap-around ambiguity to resolve. Used to
 // draw the swept-path reference circles as a "next 50m" arc instead of a full circle in trail mode
-// (see TRAIL_PREVIEW_LENGTH) — capped just under a full turn since a single SVG arc command can't
+// (see LOOKAHEAD_BEYOND_FRONT_M) — capped just under a full turn since a single SVG arc command can't
 // represent more than that (relevant at very tight lock, where 50m of travel can exceed 360°).
 function arcPathFromWorldSweep(cx, cy, r, a0, worldDelta) {
   const MAX_SWEEP = 2 * Math.PI * 0.999;
@@ -376,6 +376,7 @@ function arcPathFromWorldSweep(cx, cy, r, a0, worldDelta) {
   return `M ${x0} ${y0} A ${r} ${r} 0 ${largeArc} ${sweep} ${x1} ${y1}`;
 }
 
+const TAIL_HATCH_COL ="#ff4d5e"; // tail-swing crosshatch (static teaching view)
 function longBandPoints(yLo, yHi, pose, view) {
   const corners = [
     { x: 1000, y: yHi }, { x: 1000, y: yLo }, { x: -1000, y: yLo }, { x: -1000, y: yHi },
@@ -499,10 +500,11 @@ function mapBoundaryPoints(view, trailBoundHalf) {
   ].map((p) => toScreen(view, p));
   return ptsToPath(corners);
 }
-const TRAIL_PREVIEW_LENGTH = 40; // metres ahead of the bus the dashed centreline preview projects
-const TRAIL_PREVIEW_STEPS = 40; // segments across that length — plenty smooth even at full-lock radii
-const TRAIL_PREVIEW_FRONT_LENGTH = 20; // metres ahead the (shorter, dotted) front wheel track preview projects
-const TRAIL_PREVIEW_FRONT_STEPS = 20;
+// Trail-mode look-aheads (centreline, front wheel tracks, wheel/corner rings) all end on one shared
+// line: where the front-centre of the bus would be after travelling this many metres, i.e. the
+// look-ahead reaches this far beyond the nose.
+const LOOKAHEAD_BEYOND_FRONT_M = 10;
+const LOOKAHEAD_STEPS = 30; // polyline segments per look-ahead path — smooth even at full-lock radii
 
 // Closed-form projection of pose forward by arc length `s`, holding the current curvature (or
 // straight heading) constant — derived by solving the same unicycle model the drive loop
@@ -827,7 +829,7 @@ function brakeDecel(heldSeconds) {
 // testing the governor in a real browser) — `pose` isn't the bumper, it sits Lfd+Fo behind it. The
 // next version fixed that by adding Lfd+Fo as a second, separate term, but that only corrects for
 // the straight-ahead case: while turning, a body corner sweeps a *larger* radius than `pose`'s own
-// path (see computeGeometry's mow1/mow2/tailSwing — the same "corners swing wider than the pivot"
+// path (see computeGeometry's frontOverhang1/frontOverhang2/tailSwing — the same "corners swing wider than the pivot"
 // effect), so a margin that assumes the bumper simply trails `pose` by a constant forward offset
 // still understates how soon the front of the bus actually reaches a wall mid-turn — exactly what
 // let a 12m pad turn out to be load-bearing rather than pure slack (see below).
@@ -1202,7 +1204,7 @@ function reflectionDirSign(errorDeg) {
 // heading during a constant-radius turn is R·sin(φ) at sweep angle φ — which peaks (the closest that
 // point ever gets to the wall being turned away from) at exactly φ=90° and *recedes* for any φ beyond
 // it. So a full-lock sweep of at least 90° has already passed the reference point's own worst moment
-// by the time "turn" hands off; the body corners' own peak (mow1/mow2's wider swing — see
+// by the time "turn" hands off; the body corners' own peak (frontOverhang1/frontOverhang2's wider swing — see
 // computeGeometry) sits close to the same angle, just not provably exact, hence the extra 10° here
 // as a buffer rather than cutting off at exactly 90°. Reflections needing less than this sweep in the
 // first place are unaffected — "turn" already finishes before ever reaching the cap.
@@ -3254,6 +3256,7 @@ export default function BusSteeringSimulator() {
   const R_bandInner_px = Math.min(R_w3_px, R_w6_px);
   const tailCorner = "R" + (geom.R > 0 ? "R" : "L"); // rear corner on the outside of the curve
   const R_tailSwing_px = geom.isStraight ? 0 : geom.radii[tailCorner] * displayedView.scale;
+  const R_tagOuter_px = geom.isStraight ? 0 : geom.radii["tag" + outerSide] * displayedView.scale;
 
   // Straight-case (radius infinite): every swept circle degenerates into a pair of parallel lines
   // at the point's fixed lateral offset from the centreline, so the same reference features are
@@ -3290,9 +3293,9 @@ export default function BusSteeringSimulator() {
   const sweptCapD = showTrailCap && showWheelSwept ? trailWheelSweptPathD(trailWheels(geom), samplePose(lastTrailSample), pose) : null;
 
   // Preview: unfilled lines only, no shaded corridor — a dashed centreline (the drive axle's own
-  // path, TRAIL_PREVIEW_LENGTH ahead) plus dotted front wheel tracks (shorter,
-  // TRAIL_PREVIEW_FRONT_LENGTH ahead, and more transparent since they're the finer-grained detail).
-  // The swept-path arcs below reuse this same shorter window. Recomputed fresh each render from
+  // path, dash-dot-dash) plus dotted front wheel tracks (more transparent since they're the
+  // finer-grained detail), all ending on the shared 10 m-beyond-the-nose line (see below).
+  // The swept-path arcs below end on the same line. Recomputed fresh each render from
   // live pose/geom rather than accumulated like the cured trail below — always shown in trail mode
   // (not gated on actively driving), since it's the only useful trail content before any history
   // exists (see docs/trail-display-mode.md open questions).
@@ -3301,20 +3304,52 @@ export default function BusSteeringSimulator() {
   // *unbounded* (±1000m) straight-case reference lines below (pathOuter/pathInner/tailSwing/w3/w6)
   // that get suppressed in trail mode, since those duplicate the non-trail view rather than preview
   // anything.
-  const previewPoses = trailMode ? projectPosesForward(pose, geom, TRAIL_PREVIEW_LENGTH, TRAIL_PREVIEW_STEPS) : null;
-  const previewPosesFront = trailMode ? projectPosesForward(pose, geom, TRAIL_PREVIEW_FRONT_LENGTH, TRAIL_PREVIEW_FRONT_STEPS) : null;
+  //
+  // Every look-ahead (centreline, front wheel tracks, wheel 3/6, and the rings below) ends on ONE
+  // shared line: the line the front-centre of the bus reaches after travelling
+  // LOOKAHEAD_BEYOND_FRONT_M (10 m) — i.e. the look-ahead reaches 10 m beyond the nose. Each path
+  // runs from its own current position to that line. Turning, the line is radial (a fixed angle
+  // round C ahead of the drive axle); straight, it is a cross-line 10 m past the front bumper.
+  const lookAheadFrontX = geom.Lfd + geom.Fo;
+  // angle a chassis point is ahead of the drive axle round C, along the direction of travel
+  const aheadAngle = (p) => Math.sign(geom.R) * Math.atan2(p.y - geom.R, p.x) + Math.PI / 2;
+  // bus rotation (rad) / travel (m) still to go before chassis point p reaches the shared end line
+  const lookAheadRotation = (p) => {
+    if (geom.isStraight) return 0;
+    const line = aheadAngle({ x: lookAheadFrontX, y: 0 }) + LOOKAHEAD_BEYOND_FRONT_M / Math.hypot(lookAheadFrontX, geom.R);
+    return Math.max(0, line - aheadAngle(p));
+  };
+  const lookAheadTravel = (p) =>
+    geom.isStraight ? Math.max(0, lookAheadFrontX + LOOKAHEAD_BEYOND_FRONT_M - p.x) : lookAheadRotation(p) * Math.abs(geom.R);
   const previewAxleHalfW = singleAxleBandHalfWidth(geom.Tw);
   // Look-aheads (centreline, front 1/2 tracks, wheel 3/6, outer and tag-inner paths, tail swing,
-  // and the mow/tail-swing dimension lines) can be hidden in trail mode via the Look-ahead button.
+  // and the front-overhang/tail-swing dimension lines) can be hidden in trail mode via the Look-ahead button.
   // Outside trail mode they're the main swept-path reference circles, so always shown there. The
   // turn centre stays.
   const lookAheads = !trailMode || showLookAhead;
+  // Reference rings/lines (outer envelope, pivot, tag-inner, tail swing, wheel 3/6 paths). In trail
+  // mode they're the look-aheads; otherwise the default view is the clean two-area teaching view
+  // (swept body + swept wheelbase, below) and these only appear with the Construction toggle.
+  const showRefRings = trailMode ? lookAheads : showGeom;
+  // Static swept areas (non-trail): body envelope = innermost point of the inner body edge (it's
+  // nearest the turn centre level with the drive axle) out to the furthest body corner; wheel
+  // envelope = the existing off-tracking band (inner of wheels 3/6 out to the front outer wheel).
+  const R_bodyOuter_px = geom.isStraight ? 0 : Math.max(geom.radii.FL, geom.radii.FR, geom.radii.RL, geom.radii.RR) * displayedView.scale;
+  const R_bodyInner_px = geom.isStraight ? 0 : Math.max(0, Math.abs(geom.R) - geom.Wb / 2) * displayedView.scale;
+  const annulusD = (rOut, rIn) =>
+    `M ${Cscreen.x - rOut} ${Cscreen.y} A ${rOut} ${rOut} 0 1 0 ${Cscreen.x + rOut} ${Cscreen.y} A ${rOut} ${rOut} 0 1 0 ${Cscreen.x - rOut} ${Cscreen.y} Z ` +
+    `M ${Cscreen.x - rIn} ${Cscreen.y} A ${rIn} ${rIn} 0 1 0 ${Cscreen.x + rIn} ${Cscreen.y} A ${rIn} ${rIn} 0 1 0 ${Cscreen.x - rIn} ${Cscreen.y} Z`;
+  const bodySweptFill = mapImage ? COL.mapBodyTrail : COL.bodyTrail;
+  const bodySweptOpacity = mapImage ? 0.5 : 0.16;
   function previewLinePoints(poses, offsetX, offsetY) {
     return poses.map((p) => toScreen(displayedView, poseTransform({ x: offsetX, y: offsetY }, p))).map((s) => `${s.x},${s.y}`).join(" ");
   }
-  const previewCentrelinePoints = previewPoses ? previewLinePoints(previewPoses, 0, 0) : null;
-  const previewFrontLeftPoints = previewPosesFront ? previewLinePoints(previewPosesFront, geom.Lfd, previewAxleHalfW) : null;
-  const previewFrontRightPoints = previewPosesFront ? previewLinePoints(previewPosesFront, geom.Lfd, -previewAxleHalfW) : null;
+  // polyline for the path traced by chassis point (x, y), from where it is now to the shared end line
+  const previewPathPoints = (x, y) =>
+    trailMode ? previewLinePoints(projectPosesForward(pose, geom, lookAheadTravel({ x, y }), LOOKAHEAD_STEPS), x, y) : null;
+  const previewCentrelinePoints = previewPathPoints(0, 0);
+  const previewFrontLeftPoints = previewPathPoints(geom.Lfd, previewAxleHalfW);
+  const previewFrontRightPoints = previewPathPoints(geom.Lfd, -previewAxleHalfW);
 
   // Below, in trail mode the swept-path reference circles (outer envelope, pivot, tag-inner,
   // tail-swing, w3/w6) are drawn as short look-ahead arcs instead of full circles. Each arc has to
@@ -3326,19 +3361,17 @@ export default function BusSteeringSimulator() {
     const s = toScreen(displayedView, poseTransform(chassisPt, pose));
     return Math.atan2(s.y - Cscreen.y, s.x - Cscreen.x);
   }
-  // Each ring sweeps exactly TRAIL_PREVIEW_FRONT_LENGTH metres along its OWN radius, not a shared
-  // angle — a shared angle (this arc's radius × the vehicle's own s/R rotation) makes a wide ring
-  // like the outer envelope trace a visibly longer arc than a tight one like wheel 3, since arc
-  // length = radius × angle for a fixed angle. Per-ring angle keeps every ring's arc length equal.
-  function ringWorldSweep(r_m) {
-    return (TRAIL_PREVIEW_FRONT_LENGTH * Math.sign(geom.R)) / r_m;
+  // Each ring sweeps from its own start point to the shared end line (see lookAheadRotation above:
+  // 10 m beyond the nose), so every look-ahead ends together.
+  function ringWorldSweep(r_m, chassisPt) {
+    return lookAheadRotation(chassisPt || { x: 0, y: 0 }) * Math.sign(geom.R);
   }
   // arcOpacity, when given, overrides props.opacity for the trail-mode arc only — the full circle
   // (Circle-view / trail off) keeps its normal brightness, but as a "look-ahead" arc it reads as
   // too bright at full opacity, particularly wheels 3/6's solid core line.
   function sweptRing(r_px, r_m, chassisPt, props, arcOpacity) {
     return trailMode
-      ? <path d={arcPathFromWorldSweep(Cscreen.x, Cscreen.y, r_px, ringStartAngle(chassisPt), ringWorldSweep(r_m))} fill="none" {...props} opacity={arcOpacity ?? props.opacity} />
+      ? <path d={arcPathFromWorldSweep(Cscreen.x, Cscreen.y, r_px, ringStartAngle(chassisPt), ringWorldSweep(r_m, chassisPt))} fill="none" {...props} opacity={arcOpacity ?? props.opacity} />
       : <circle cx={Cscreen.x} cy={Cscreen.y} r={r_px} fill="none" {...props} />;
   }
 
@@ -3585,15 +3618,38 @@ export default function BusSteeringSimulator() {
               more detailed swept-corridor visualisation — see trailMode below) — no separate
               manual toggle any more, the "Off-track" button that used to control this didn't add
               anything beyond what trail mode's own state already implies. */}
+          {/* Static teaching view (not trail mode): just two filled areas, the same two things the
+              trail records — the swept body (the ground the body sweeps) under the swept wheelbase
+              (the corridor from wheel 3/6's inner path to the front outer wheel). Same colours as
+              the trail's body/wheel fills, with a thin edge so the boundaries read clearly. */}
           {!trailMode && (geom.isStraight ? (
-            <polygon points={longBandPoints(-bandHalfY, bandHalfY, pose, displayedView)} fill="rgba(255,122,86,0.14)" />
+            <>
+              <polygon points={longBandPoints(-geom.Wb / 2, geom.Wb / 2, pose, displayedView)} fill={bodySweptFill} fillOpacity={bodySweptOpacity} stroke={bodySweptFill} strokeOpacity="0.55" strokeWidth="1" />
+              <polygon points={longBandPoints(-bandHalfY, bandHalfY, pose, displayedView)} fill={COL.wheelTrail} fillOpacity="0.85" stroke={COL.wheelTrailFront} strokeOpacity="0.6" strokeWidth="1" />
+            </>
           ) : (
-            <path
-              fillRule="evenodd"
-              fill="rgba(255,122,86,0.14)"
-              d={`M ${Cscreen.x - R_bandOuter_px} ${Cscreen.y} A ${R_bandOuter_px} ${R_bandOuter_px} 0 1 0 ${Cscreen.x + R_bandOuter_px} ${Cscreen.y} A ${R_bandOuter_px} ${R_bandOuter_px} 0 1 0 ${Cscreen.x - R_bandOuter_px} ${Cscreen.y} Z
-                 M ${Cscreen.x - R_bandInner_px} ${Cscreen.y} A ${R_bandInner_px} ${R_bandInner_px} 0 1 0 ${Cscreen.x + R_bandInner_px} ${Cscreen.y} A ${R_bandInner_px} ${R_bandInner_px} 0 1 0 ${Cscreen.x - R_bandInner_px} ${Cscreen.y} Z`}
-            />
+            <>
+              <path fillRule="evenodd" d={annulusD(R_bodyOuter_px, R_bodyInner_px)} fill={bodySweptFill} fillOpacity={bodySweptOpacity} stroke={bodySweptFill} strokeOpacity="0.55" strokeWidth="1" />
+              <path fillRule="evenodd" d={annulusD(R_bandOuter_px, R_bandInner_px)} fill={COL.wheelTrail} fillOpacity="0.85" stroke={COL.wheelTrailFront} strokeOpacity="0.6" strokeWidth="1" />
+              {/* tail swing: only the part of the rear body (behind the tag axle) that lies outside
+                  the outer tag wheel's path — the annulus out to the rear corner's path, clipped to
+                  the rear overhang rectangle and drawn as red crosshatch. */}
+              <defs>
+                <clipPath id="tailSwingClip">
+                  <polygon points={ptsToPath([
+                    { x: -geom.Ldt, y: geom.Wb / 2 }, { x: -geom.Ldt, y: -geom.Wb / 2 },
+                    { x: -(geom.Ldt + geom.Ro), y: -geom.Wb / 2 }, { x: -(geom.Ldt + geom.Ro), y: geom.Wb / 2 },
+                  ].map((p) => toScreen(displayedView, poseTransform(p, pose))))} />
+                </clipPath>
+                <pattern id="tailHatch" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)">
+                  <line x1="0" y1="0" x2="0" y2="7" stroke={TAIL_HATCH_COL} strokeWidth="1.4" />
+                  <line x1="0" y1="0" x2="7" y2="0" stroke={TAIL_HATCH_COL} strokeWidth="1.4" />
+                </pattern>
+              </defs>
+              <g clipPath="url(#tailSwingClip)">
+                <path fillRule="evenodd" d={annulusD(Math.max(R_tailSwing_px, R_tagOuter_px), Math.min(R_tailSwing_px, R_tagOuter_px))} fill="url(#tailHatch)" />
+              </g>
+            </>
           ))}
 
           {/* swept wheel trail: filled bands between wheels 1-2 and 3-6, under the wheel lines
@@ -3623,12 +3679,12 @@ export default function BusSteeringSimulator() {
             return <line key={"g" + w.key} x1={Cscreen.x} y1={Cscreen.y} x2={s.x} y2={s.y} stroke="rgba(200,225,245,0.18)" strokeWidth="0.8" />;
           })}
 
-          {/* mowing-the-grass (#1/#2) and tail-swing (#7/#8) dimension lines — radial, so
+          {/* front overhang (#1/#2, frontOverhang1/frontOverhang2) and tail-swing (#7/#8) dimension lines — radial, so
               perpendicular to each wheel's own arc, from the body corner to that wheel's path */}
           {showDims && lookAheads && !geom.isStraight && (() => {
             const dims = [
-              { corner: geom.bodyCorners.FL, radius: geom.radii.frontL, color: COL.front, value: geom.mow1 },
-              { corner: geom.bodyCorners.FR, radius: geom.radii.frontR, color: COL.front, value: geom.mow2 },
+              { corner: geom.bodyCorners.FL, radius: geom.radii.frontL, color: COL.front, value: geom.frontOverhang1 },
+              { corner: geom.bodyCorners.FR, radius: geom.radii.frontR, color: COL.front, value: geom.frontOverhang2 },
               { corner: geom.bodyCorners.RL, radius: geom.radii.tagL, color: COL.tailSwing, value: geom.tailSwing7 },
               { corner: geom.bodyCorners.RR, radius: geom.radii.tagR, color: COL.tailSwing, value: geom.tailSwing8 },
             ];
@@ -3717,7 +3773,7 @@ export default function BusSteeringSimulator() {
               drawn as matching 20m arcs in trail mode or full circles otherwise. Driving straight,
               these degenerate into parallel reference lines instead (a circle at infinite radius). */}
           {lookAheads && previewCentrelinePoints && (
-            <polyline points={previewCentrelinePoints} fill="none" stroke={COL.trail} strokeOpacity="0.55" strokeWidth="1" strokeDasharray="5 5" />
+            <polyline points={previewCentrelinePoints} fill="none" stroke={COL.trail} strokeOpacity="0.8" strokeWidth="1.2" strokeDasharray="14 4 2 4" />
           )}
           {lookAheads && previewFrontLeftPoints && (
             <polyline points={previewFrontLeftPoints} fill="none" stroke={COL.front} strokeOpacity="0.3" strokeWidth="1" strokeDasharray="1 4" />
@@ -3729,7 +3785,7 @@ export default function BusSteeringSimulator() {
             <>
               {/* Full-width parallel reference lines (pathOuter/pathInner/tailSwing) suppressed in
                   trail mode — those duplicate the non-trail view rather than preview anything. */}
-              {!trailMode && (
+              {!trailMode && showGeom && (
                 <>
                   {(() => {
                     const l = longLineScreen(halfW_s, pose, displayedView);
@@ -3746,16 +3802,16 @@ export default function BusSteeringSimulator() {
                 </>
               )}
               {/* wheel 3 & 6 — the important ones. In trail mode these become short look-ahead
-                  lines (same TRAIL_PREVIEW_FRONT_LENGTH window as the arcs while turning), rather
+                  lines (same shared end line as the arcs while turning), rather
                   than the full-width reference line used outside trail mode. */}
               {trailMode ? lookAheads && (
                 <>
-                  <polyline points={previewLinePoints(previewPosesFront, 0, w3Y)} fill="none" stroke={COL.w3} strokeWidth="5" opacity="0.08" />
-                  <polyline points={previewLinePoints(previewPosesFront, 0, w3Y)} fill="none" stroke={COL.w3} strokeWidth="2.4" opacity="0.35" />
-                  <polyline points={previewLinePoints(previewPosesFront, 0, w6Y)} fill="none" stroke={COL.w6} strokeWidth="5" opacity="0.08" />
-                  <polyline points={previewLinePoints(previewPosesFront, 0, w6Y)} fill="none" stroke={COL.w6} strokeWidth="2.4" opacity="0.35" />
+                  <polyline points={previewPathPoints(0, w3Y)} fill="none" stroke={COL.w3} strokeWidth="5" opacity="0.08" />
+                  <polyline points={previewPathPoints(0, w3Y)} fill="none" stroke={COL.w3} strokeWidth="2.4" opacity="0.35" />
+                  <polyline points={previewPathPoints(0, w6Y)} fill="none" stroke={COL.w6} strokeWidth="5" opacity="0.08" />
+                  <polyline points={previewPathPoints(0, w6Y)} fill="none" stroke={COL.w6} strokeWidth="2.4" opacity="0.35" />
                 </>
-              ) : (
+              ) : showGeom && (
                 <>
                   {(() => {
                     const l = longLineScreen(w3Y, pose, displayedView);
@@ -3780,14 +3836,14 @@ export default function BusSteeringSimulator() {
             </>
           ) : (
             <>
-              {lookAheads && sweptRing(R_outer_px, geom.outerRadius, geom.wheelCenters["front" + outerSide], { stroke: COL.pathOuter, strokeWidth: "1", strokeDasharray: "4 6", opacity: "0.35" })}
+              {showRefRings && sweptRing(R_outer_px, geom.outerRadius, geom.bodyCorners["F" + outerSide], { stroke: COL.pathOuter, strokeWidth: "1", strokeDasharray: "4 6", opacity: "0.35" })}
               {/* pivot ring skipped in trail mode — it's the drive axle's own path, already drawn
                   as the dedicated dashed centreline preview above; drawing both is a duplicate. */}
-              {!trailMode && sweptRing(R_pivot_px, Math.abs(geom.R), null, { stroke: COL.dim, strokeWidth: "1.6", strokeDasharray: "10 8", opacity: "0.45" })}
-              {lookAheads && sweptRing(R_tagInner_px, geom.radii["tag" + innerSide], geom.wheelCenters["tag" + innerSide], { stroke: COL.pathInner, strokeWidth: "1", strokeDasharray: "4 6", opacity: "0.35" })}
-              {lookAheads && sweptRing(R_tailSwing_px, geom.radii[tailCorner], geom.bodyCorners[tailCorner], { stroke: COL.tailSwing, strokeWidth: "1.3", strokeDasharray: "3 5", opacity: "0.75" })}
+              {!trailMode && showGeom && sweptRing(R_pivot_px, Math.abs(geom.R), null, { stroke: COL.dim, strokeWidth: "1.6", strokeDasharray: "10 8", opacity: "0.45" })}
+              {showRefRings && sweptRing(R_tagInner_px, geom.radii["tag" + innerSide], geom.wheelCenters["tag" + innerSide], { stroke: COL.pathInner, strokeWidth: "1", strokeDasharray: "4 6", opacity: "0.35" })}
+              {showRefRings && sweptRing(R_tailSwing_px, geom.radii[tailCorner], geom.bodyCorners[tailCorner], { stroke: COL.tailSwing, strokeWidth: "1.3", strokeDasharray: "3 5", opacity: "0.75" })}
               {/* wheel 3 & 6 — the important ones */}
-              {lookAheads && (
+              {showRefRings && (
                 <>
                   {sweptRing(geom.radii.w3 * displayedView.scale, geom.radii.w3, { x: 0, y: geom.Tw / 2 + DUAL_GAP / 2 }, { stroke: COL.w3, strokeWidth: "5", opacity: "0.18" }, 0.08)}
                   {sweptRing(geom.radii.w3 * displayedView.scale, geom.radii.w3, { x: 0, y: geom.Tw / 2 + DUAL_GAP / 2 }, { stroke: COL.w3, strokeWidth: "2.4", opacity: "1" }, 0.35)}
@@ -3810,14 +3866,17 @@ export default function BusSteeringSimulator() {
           <LegendDot color={COL.front} label="Front · steers (1–2)" />
           <LegendDot color={COL.drive} label="Drive · fixed, dual (3–6)" />
           <LegendDot color={COL.tag} label="Tag · counter-steers (7–8)" />
-          {lookAheads && <LegendDot color={COL.w3} label="Wheel 3 path — nearside" />}
+          {!trailMode && <LegendDot color={bodySweptFill} label="Swept body" />}
+          {showRefRings && <LegendDot color={COL.w3} label="Wheel 3 path — nearside" />}
           <div style={{ fontSize: 14, opacity: 0.7, marginTop: 2 }}>Nearside = left (1, 3, 4, 7)</div>
         </div>
         <div style={{ position: "absolute", right: 10, top: 10, display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end", background: "rgba(10,26,44,0.72)", borderRadius: 4, padding: "6px 8px", fontSize: 14, color: COL.textDim, textTransform: "uppercase", letterSpacing: 0.4, textAlign: "right" }}>
-          {lookAheads && <LegendDot color={COL.w6} label="Wheel 6 path — offside" />}
-          {lookAheads && <LegendDot color={COL.pathOuter} label="Outer swept path (ref.)" />}
-          {lookAheads && <LegendDot color={COL.pathInner} label="Tag inner path (ref.)" />}
-          {lookAheads && <LegendDot color={COL.tailSwing} label="Tail swing (rear outer corner)" />}
+          {!trailMode && <LegendDot color={COL.wheelTrailFront} label="Swept wheelbase" />}
+          {!trailMode && !geom.isStraight && <LegendDot color={TAIL_HATCH_COL} label="Tail swing" />}
+          {showRefRings && <LegendDot color={COL.w6} label="Wheel 6 path — offside" />}
+          {showRefRings && <LegendDot color={COL.pathOuter} label="Outer swept path (ref.)" />}
+          {showRefRings && <LegendDot color={COL.pathInner} label="Tag inner path (ref.)" />}
+          {showRefRings && <LegendDot color={COL.tailSwing} label="Tail swing (rear outer corner)" />}
           {trailMode && showWheelLines && <LegendDot color={COL.wheelTrailFront} label="Trail — wheel 1/2 tracks" />}
           {trailMode && showWheelLines && <LegendDot color={COL.wheelTrailRear} label="Trail — wheel 3/6 tracks" />}
           {trailMode && showWheelSwept && <LegendDot color={COL.wheelTrail} label="Trail — wheel 1-2 / 3-6 swept" />}
@@ -3925,7 +3984,7 @@ export default function BusSteeringSimulator() {
             <button
               className={"btn btnFloat" + (showLookAhead ? " btnOn" : "")}
               onClick={() => setShowLookAhead((v) => !v)}
-              title="Show or hide the look-aheads: wheel paths (1/2, 3/6, outer, tag-inner), tail swing, the centreline and the mow/tail-swing dimension lines."
+              title="Show or hide the look-aheads: wheel paths (1/2, 3/6, outer, tag-inner), tail swing, the centreline and the front-overhang/tail-swing dimension lines."
               style={{ fontSize: 15, padding: "7px 12px", boxShadow: "0 2px 8px rgba(0,0,0,0.45)" }}
             >
               Look-ahead
@@ -4003,8 +4062,8 @@ export default function BusSteeringSimulator() {
             <ReadCell label="Turning circle ⌀" value={geom.isStraight ? "∞" : fmt(geom.turningDiameter) + " m"} />
             <ReadCell label="Drive axle swept width (3↔6)" value={geom.isStraight ? "0.0 m" : fmt(geom.offTracking) + " m"} accent={COL.pathInner} />
             <ReadCell label="Tail swing radius (rear outer)" value={geom.isStraight ? "∞" : fmt(R_tailSwing_px / displayedView.scale) + " m"} accent={COL.tailSwing} />
-            <ReadCell label="Mowing the grass — #1" value={geom.isStraight ? "0.0 m" : fmt(geom.mow1) + " m"} accent={COL.front} />
-            <ReadCell label="Mowing the grass — #2" value={geom.isStraight ? "0.0 m" : fmt(geom.mow2) + " m"} accent={COL.front} />
+            <ReadCell label="Front overhang — #1" value={geom.isStraight ? "0.0 m" : fmt(geom.frontOverhang1) + " m"} accent={COL.front} />
+            <ReadCell label="Front overhang — #2" value={geom.isStraight ? "0.0 m" : fmt(geom.frontOverhang2) + " m"} accent={COL.front} />
             <ReadCell label="Tail swing vs #7" value={geom.isStraight ? "0.0 m" : fmt(geom.tailSwing7) + " m"} accent={COL.tailSwing} />
             <ReadCell label="Tail swing vs #8" value={geom.isStraight ? "0.0 m" : fmt(geom.tailSwing8) + " m"} accent={COL.tailSwing} />
           </div>

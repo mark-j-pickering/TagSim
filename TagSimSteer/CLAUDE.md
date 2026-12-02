@@ -5,7 +5,7 @@
 An interactive plan-view (top-down) simulator of a 3-axle rigid bus: front axle
 steers, drive axle is fixed (the pivot reference), tag axle counter-steers. It
 visualises Ackermann-style steering geometry, swept turning paths, off-tracking,
-tail swing, and front-overhang "mowing the grass" for a tag-axle bus — modelled
+tail swing, and front overhang for a tag-axle bus — modelled
 loosely on Brisbane City Council's Volvo/Scania 6x2 tag-axle fleet.
 
 The core is `tag-steering-simulator.jsx` — a React component (default
@@ -347,11 +347,11 @@ are copies of the tester's normalisation — keep the two in sync.
 
 - `R`, `turningDiameter`, `outerRadius` — basic turning-circle numbers.
 - `offTracking` — the drive axle's own swept width, `|radii.w3 - radii.w6|`.
-- `mow1` / `mow2` — **"mowing the grass"**: how far each front body corner
-  (FL/FR) swings past its *own* wheel's path (wheel 1 or 2 respectively).
-  Positive means the nose cuts in beyond where that wheel tracks. This is
-  local terminology from the person driving these buses for real — keep the
-  label as-is.
+- `frontOverhang1` / `frontOverhang2` — **"front overhang"** (UI label; was "mowing the grass"
+  until 2026-12, renamed at the user's request — the code identifiers stay
+  `frontOverhang1`/`frontOverhang2` because `simCore.js` and the C# port share them): how far each
+  front body corner (FL/FR) swings past its *own* wheel's path (wheel 1 or 2
+  respectively). Positive means the nose cuts in beyond where that wheel tracks.
 - `tailSwing7` / `tailSwing8` — how far each rear body corner (RL/RR) sits
   from its *own same-side* tag wheel's path (7 = nearside, 8 = offside).
   Whichever side is currently on the outside of the curve reads as the
@@ -360,7 +360,7 @@ are copies of the tester's normalisation — keep the two in sync.
   7/8) — 7/8 (tag axle) is the current, intentional choice.
 - `scrubDeg` — tag axle scrub angle when ratio < 1 or speed-locked.
 
-Dimension lines for `mow1/mow2/tailSwing7/tailSwing8` are drawn radially
+Dimension lines for `frontOverhang1/frontOverhang2/tailSwing7/tailSwing8` are drawn radially
 (perpendicular to each wheel's arc, since a circle's radius is perpendicular
 to its tangent) via `radialDimWorldPoints()` + `<DimLine>`, gated behind the
 "Construction & dim lines" toggle (`showGeom` state).
@@ -369,7 +369,7 @@ to its tangent) via `radialDimWorldPoints()` + `<DimLine>`, gated behind the
 
 `COL` (module-level) is the single source of truth for the blueprint-style
 dark theme. Notable mappings:
-- `COL.front` (amber) = front axle / wheels 1,2 / mowing-the-grass lines
+- `COL.front` (amber) = front axle / wheels 1,2 / front-overhang lines
 - `COL.drive` (grey) = drive axle 3–6 (fixed, non-steering)
 - `COL.tag` (coral) = tag axle 7,8
 - `COL.w3` (lime) / `COL.w6` (violet) = the two "hero" drive-axle wheel path
@@ -383,6 +383,25 @@ The shaded "pavement" band (off-tracking corridor) spans from the drive
 axle's tighter wheel (3 or 6, whichever) out to the front axle's outer wheel
 (1 or 2) — see the `showBand` toggle and the annulus/`longBandPoints` render
 branches (circular vs straight-line versions).
+
+**Default (non-trail) map = two swept areas, not a ring zoo.** As a teaching step before
+"Drive the turn", outside trail mode the map shows only the *swept body* (annulus from the inner
+body edge, `|R| − Wb/2`, out to the furthest body corner; `COL.bodyTrail`) under the *swept
+wheelbase* (the off-tracking band; `COL.wheelTrail`) — the same two fills the trail records. The old
+reference rings/lines (outer envelope, pivot, tag-inner, tail swing, wheel 3/6 paths) and their legend
+entries now appear only with the **Construction** toggle (`showRefRings`; in trail mode they remain
+the Look-ahead). Straight case: the same two fills as parallel strips.
+
+Trail-mode look-aheads — the dash-dot-dash centreline, the dotted front wheel traces, the
+wheel 3/6 lines and all the reference rings — end on **one shared line**: where the front-centre
+of the bus would be after travelling `LOOKAHEAD_BEYOND_FRONT_M` (10 m), i.e. 10 m beyond the nose
+(`lookAheadRotation`/`lookAheadTravel` in the component; a radial line round C when turning, a
+cross-line when straight). Each path runs from its own current position to that line, so they all
+end together and nothing wraps round at full lock. This replaced an earlier 40 m / 20 m window and a
+45° cap. The outer envelope ring is the front outer *body corner's* path and must start at that
+corner (`bodyCorners.F<side>`), not the front wheel (an earlier bug: it started ~2.75 m behind the
+nose). Scale check: in the straight case the lines end exactly 10.00 m past the nose measured
+against the 14.5 m body on screen.
 
 ## Layout structure
 
