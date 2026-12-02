@@ -390,7 +390,10 @@ body edge, `|R| − Wb/2`, out to the furthest body corner; `COL.bodyTrail`) und
 wheelbase* (the off-tracking band; `COL.wheelTrail`) — the same two fills the trail records. The old
 reference rings/lines (outer envelope, pivot, tag-inner, tail swing, wheel 3/6 paths) and their legend
 entries now appear only with the **Construction** toggle (`showRefRings`; in trail mode they remain
-the Look-ahead). Straight case: the same two fills as parallel strips.
+the Look-ahead). Two crosshatched areas sit on top of the swept areas: red **tail swing** (rear
+overhang outside the outer tag wheel's path) and green **front overhang** (front overhang
+outside the outer front wheel's path), each an annulus clipped to its overhang rectangle. Straight
+case: the two swept fills as parallel strips, no hatching.
 
 Trail-mode look-aheads — the dash-dot-dash centreline, the dotted front wheel traces, the
 wheel 3/6 lines and all the reference rings — end on **one shared line**: where the front-centre

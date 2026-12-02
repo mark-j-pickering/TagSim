@@ -376,6 +376,7 @@ function arcPathFromWorldSweep(cx, cy, r, a0, worldDelta) {
   return `M ${x0} ${y0} A ${r} ${r} 0 ${largeArc} ${sweep} ${x1} ${y1}`;
 }
 
+const FRONT_HATCH_COL = "#3fbf5f"; // front-overhang crosshatch (static teaching view), mid green
 const TAIL_HATCH_COL ="#ff4d5e"; // tail-swing crosshatch (static teaching view)
 function longBandPoints(yLo, yHi, pose, view) {
   const corners = [
@@ -3257,6 +3258,8 @@ export default function BusSteeringSimulator() {
   const tailCorner = "R" + (geom.R > 0 ? "R" : "L"); // rear corner on the outside of the curve
   const R_tailSwing_px = geom.isStraight ? 0 : geom.radii[tailCorner] * displayedView.scale;
   const R_tagOuter_px = geom.isStraight ? 0 : geom.radii["tag" + outerSide] * displayedView.scale;
+  const R_frontWheelOuter_px = geom.isStraight ? 0 : geom.radii["front" + outerSide] * displayedView.scale;
+  const R_frontCorner_px = geom.isStraight ? 0 : geom.radii["F" + outerSide] * displayedView.scale;
 
   // Straight-case (radius infinite): every swept circle degenerates into a pair of parallel lines
   // at the point's fixed lateral offset from the centreline, so the same reference features are
@@ -3649,6 +3652,23 @@ export default function BusSteeringSimulator() {
               <g clipPath="url(#tailSwingClip)">
                 <path fillRule="evenodd" d={annulusD(Math.max(R_tailSwing_px, R_tagOuter_px), Math.min(R_tailSwing_px, R_tagOuter_px))} fill="url(#tailHatch)" />
               </g>
+              {/* front overhang: the mirror image at the nose — the part of the body ahead of the
+                  front axle that lies outside the outer front wheel's path, green crosshatch. */}
+              <defs>
+                <clipPath id="frontOverhangClip">
+                  <polygon points={ptsToPath([
+                    { x: geom.Lfd, y: geom.Wb / 2 }, { x: geom.Lfd, y: -geom.Wb / 2 },
+                    { x: geom.Lfd + geom.Fo, y: -geom.Wb / 2 }, { x: geom.Lfd + geom.Fo, y: geom.Wb / 2 },
+                  ].map((p) => toScreen(displayedView, poseTransform(p, pose))))} />
+                </clipPath>
+                <pattern id="frontHatch" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)">
+                  <line x1="0" y1="0" x2="0" y2="7" stroke={FRONT_HATCH_COL} strokeWidth="1.4" />
+                  <line x1="0" y1="0" x2="7" y2="0" stroke={FRONT_HATCH_COL} strokeWidth="1.4" />
+                </pattern>
+              </defs>
+              <g clipPath="url(#frontOverhangClip)">
+                <path fillRule="evenodd" d={annulusD(Math.max(R_frontCorner_px, R_frontWheelOuter_px), Math.min(R_frontCorner_px, R_frontWheelOuter_px))} fill="url(#frontHatch)" />
+              </g>
             </>
           ))}
 
@@ -3720,6 +3740,8 @@ export default function BusSteeringSimulator() {
               vehicle and view zoom like the mirror/lights, rather than staying a fixed screen
               size. Not rotated with vehicle heading — a stylised location marker, not a facing
               indicator. */}
+          {/* dark backing so the hatching (front overhang) underneath doesn't show through the icon's gaps */}
+          <ellipse cx={driverScreen.x} cy={driverScreen.y} rx={driverIconScreenW * 0.5} ry={driverIconScreenH * 0.5} fill={COL.bg} fillOpacity="0.8" />
           <image
             href={DRIVER_ICON_IMG}
             x={driverScreen.x - driverIconScreenW / 2} y={driverScreen.y - driverIconScreenH / 2}
@@ -3872,6 +3894,7 @@ export default function BusSteeringSimulator() {
         </div>
         <div style={{ position: "absolute", right: 10, top: 10, display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end", background: "rgba(10,26,44,0.72)", borderRadius: 4, padding: "6px 8px", fontSize: 14, color: COL.textDim, textTransform: "uppercase", letterSpacing: 0.4, textAlign: "right" }}>
           {!trailMode && <LegendDot color={COL.wheelTrailFront} label="Swept wheelbase" />}
+          {!trailMode && !geom.isStraight && <LegendDot color={FRONT_HATCH_COL} label="Front overhang" />}
           {!trailMode && !geom.isStraight && <LegendDot color={TAIL_HATCH_COL} label="Tail swing" />}
           {showRefRings && <LegendDot color={COL.w6} label="Wheel 6 path — offside" />}
           {showRefRings && <LegendDot color={COL.pathOuter} label="Outer swept path (ref.)" />}
