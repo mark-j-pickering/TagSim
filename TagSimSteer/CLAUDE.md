@@ -479,7 +479,8 @@ a directory at runtime, so `SITE_PLAN_LIBRARY` uses `import.meta.glob`
 by its **original filename** (the `@25mm` scale tag is read from that,
 not the hashed URL). A pick is fetched into a `File` and goes through the
 same `loadSitePlan` pipeline as an upload — same markers, prompts and
-start pose. The dropdown label is the filename without extension, so name
+start pose. The dropdown label is the filename without extension (and
+without a trailing `=50m` marker-distance tag), so name
 files for humans (`Waverly_Manchester.png`, `depot-exit@25mm.png`). Files
 go into the JS bundle's asset set, so keep them to a sensible size (a few
 MB each).
@@ -495,10 +496,15 @@ history if vector import is ever needed again.
 - **Scale**, in order of precedence (see `loadSitePlan`):
   1. **Marker pixels** painted by hand in an image editor (`SITE_MARKERS`,
      `findSiteMarkers`): exactly two **magenta** `#FF00FF` marks on
-     features a known distance apart (kerb-gap ends, a bay length...) —
-     the user is prompted for that distance (last answer remembered in
+     features a known distance apart (kerb-gap ends, a bay length...).
+     That distance comes from a **`=` filename tag** if there is one —
+     `sherwood-depot=50m.png` = the marks are 50 m apart (`mm`, `cm` or
+     `m`; `MARKER_DISTANCE_TAG_RE`) — so the plan loads with no prompt.
+     Otherwise the user is prompted for it (last answer remembered in
      localStorage). One or 3+ magenta marks is an error and the import
-     stops, rather than guessing.
+     stops, rather than guessing; so is a `=` tag with no magenta marks.
+     The sigil is deliberately not `@`: `@50m` already means 50 m *per
+     pixel* (below), and a mix-up would mis-scale the plan silently.
   2. A **filename tag** — `depot-exit@25mm.png` = 25 mm of real ground per
      image pixel (`mm`, `cm` or `m`, optional `px`; `MAP_SCALE_TAG_RE`).
   3. A prompt for the image's real width in metres. Cancelling any prompt
@@ -554,9 +560,9 @@ history if vector import is ever needed again.
 `site-plans/depot-exit@25mm.png` (in the library) is a worked example: a depot
 driveway meeting a public road, 70 × 50 m at 25 mm/px (2800 × 2000 px),
 rendered from `depot-exit.svg` (1 unit = 1 mm) with headless Chrome. The
-bus starts at the image centre. `depot-exit-marked.png` is the same image
+bus starts at the image centre. `depot-exit-marked=8m.png` is the same image
 with markers: magenta single pixels on the two ends of the 8 m kerb gap
-(enter 8 when prompted), a cyan cross near the foot of the driveway, and a
+(the `=8m` tag supplies that distance, so there's no prompt), a cyan cross near the foot of the driveway, and a
 yellow pixel up the driveway from it. Its source `depot-exit.svg` and the
 other files in `docs/example-site-plans/` are SVG/DXF sources from the old
 vector importer — export them
