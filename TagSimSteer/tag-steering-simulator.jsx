@@ -26,12 +26,25 @@ const DEFAULT_ZOOM = 1.8; // resting zoom on load, Reset, and when Leave Trail t
 // Imported site plans (see loadSitePlan) are plain raster images (PNG/JPEG/WebP). A raster
 // has no units of its own, so its scale comes from, in order of precedence:
 //   1. Two hand-placed magenta marker pixels (see SITE_MARKERS) on features a known distance
-//      apart — the user is prompted for that distance.
+//      apart. That distance comes from a "=50m" filename tag (MARKER_DISTANCE_TAG_RE), else the
+//      user is prompted for it.
 //   2. A tag in the filename — "depot-exit@25mm.png" = 25mm of real ground per image pixel (mm, cm
 //      or m; "px" suffix optional).
 //   3. A one-off prompt for the image's real width in metres.
 const MAP_SCALE_TAG_RE = /@(\d+(?:\.\d+)?)\s*(mm|cm|m)(?:\s*\/?\s*px)?(?=[^a-z]|$)/i;
 const MAP_SCALE_UNIT_TO_M = { mm: 0.001, cm: 0.01, m: 1 };
+// "sherwood-depot=50m.png": the two magenta markers are 50 m apart (mm, cm or m). A different sigil
+// from "@" on purpose — "@50m" already means 50 m *per pixel*, and reusing it would scale the plan
+// wrong by orders of magnitude without any error.
+const MARKER_DISTANCE_TAG_RE = /=(\d+(?:\.\d+)?)\s*(mm|cm|m)(?=[^a-z]|$)/i;
+
+// Metres between the magenta markers from a filename's "=50m"-style tag, or null if it has none.
+function parseMarkerDistanceTag(fileName) {
+  const m = MARKER_DISTANCE_TAG_RE.exec(fileName);
+  if (!m) return null;
+  const metres = parseFloat(m[1]) * MAP_SCALE_UNIT_TO_M[m[2].toLowerCase()];
+  return metres > 0 ? metres : null;
+}
 
 // Metres per image pixel from a filename's "@25mm"-style tag, or null if it has none.
 function parseMapScaleTag(fileName) {
@@ -2132,6 +2145,14 @@ export default function BusSteeringSimulator() {
 
     // ----- scale -----
     let metresPerPx;
+    const taggedDistanceM = parseMarkerDistanceTag(file.name);
+    if (taggedDistanceM != null && markers.scale.length === 0) {
+      alert(
+        `"${file.name}" has a marker-distance tag (=…) but no magenta (#FF00FF) scale markers were ` +
+        "found — add two, saved as PNG, or remove the tag."
+      );
+      return;
+    }
     if (markers.scale.length > 0) {
       if (markers.scale.length !== 2) {
         alert(
@@ -2143,17 +2164,21 @@ export default function BusSteeringSimulator() {
       const [a, b] = markers.scale;
       const gapPx = Math.hypot(b.u - a.u, b.v - a.v);
       if (gapPx < 2) { alert("The two magenta scale markers are on top of each other."); return; }
-      let lastDistance = "";
-      try { lastDistance = localStorage.getItem(SITE_SCALE_DISTANCE_KEY) || ""; } catch {}
-      const answer = window.prompt(
-        `Scale markers found at ${at(a)} and ${at(b)}, ${gapPx.toFixed(1)} px apart.\n` +
-        "What is the real distance between them, in metres?",
-        lastDistance
-      );
-      const distanceM = parseFloat(answer);
-      if (!(distanceM > 0)) return;
-      try { localStorage.setItem(SITE_SCALE_DISTANCE_KEY, String(distanceM)); } catch {}
-      metresPerPx = distanceM / gapPx;
+      if (taggedDistanceM != null) {
+        metresPerPx = taggedDistanceM / gapPx;
+      } else {
+        let lastDistance = "";
+        try { lastDistance = localStorage.getItem(SITE_SCALE_DISTANCE_KEY) || ""; } catch {}
+        const answer = window.prompt(
+          `Scale markers found at ${at(a)} and ${at(b)}, ${gapPx.toFixed(1)} px apart.\n` +
+          "What is the real distance between them, in metres?",
+          lastDistance
+        );
+        const distanceM = parseFloat(answer);
+        if (!(distanceM > 0)) return;
+        try { localStorage.setItem(SITE_SCALE_DISTANCE_KEY, String(distanceM)); } catch {}
+        metresPerPx = distanceM / gapPx;
+      }
     } else {
       metresPerPx = parseMapScaleTag(file.name);
       if (metresPerPx == null) {
@@ -3486,7 +3511,7 @@ export default function BusSteeringSimulator() {
             <select className="btn" value="" onChange={handleLoadLibraryPlan} title="Load a site plan from the built-in library (images in TagSimSteer/site-plans/ when the app was built) — scaled and positioned exactly like an imported file" style={{ fontSize: 13, padding: "6px 10px" }}>
               <option value="" disabled>Site plan library…</option>
               {SITE_PLAN_LIBRARY.map((p) => (
-                <option key={p.url} value={p.url}>{p.name.replace(/\.[^.]+$/, "")}</option>
+                <option key={p.url} value={p.url}>{p.name.replace(/\.[^.]+$/, "").replace(/\s*=\s*\d+(?:\.\d+)?\s*(?:mm|cm|m)$/i, "")}</option>
               ))}
             </select>
           )}
