@@ -3862,7 +3862,7 @@ export default function BusSteeringSimulator() {
               <polygon
                 key={w.key}
                 points={ptsToPath(w.screen)}
-                fill={hero ? "#000000" : w.color}
+                fill={hero ? "#000000" : w.num === 7 || w.num === 8 ? COL.front : w.color /* tag tyres drawn like the front pair; their badges keep COL.tag */}
                 opacity={hero ? 1 : 0.7}
                 stroke={hero ? HERO_TYRE_OUTLINE : "#0b1c30"}
                 strokeWidth={hero ? 2.2 : 1}
