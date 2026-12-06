@@ -505,7 +505,7 @@ function DimLine({ p1, p2, color, label }) {
       <line x1={p1.x - px} y1={p1.y - py} x2={p1.x + px} y2={p1.y + py} stroke={color} strokeWidth="1.2" opacity="0.95" />
       <line x1={p2.x - px} y1={p2.y - py} x2={p2.x + px} y2={p2.y + py} stroke={color} strokeWidth="1.2" opacity="0.95" />
       {label && (
-        <text x={midX + 7} y={midY - 5} fontFamily="'Space Mono',monospace" fontSize="10.5" fill={color} style={{ paintOrder: "stroke", stroke: COL.panelAlt, strokeWidth: 3 }}>
+        <text x={midX + 8} y={midY - 6} fontFamily="'Space Mono',monospace" fontSize="17" fontWeight="700" fill={color} style={{ paintOrder: "stroke", stroke: COL.panelAlt, strokeWidth: 5, strokeLinejoin: "round" }}>
           {label}
         </text>
       )}
@@ -3836,23 +3836,6 @@ export default function BusSteeringSimulator() {
             return <line key={"g" + w.key} x1={Cscreen.x} y1={Cscreen.y} x2={s.x} y2={s.y} stroke="rgba(200,225,245,0.18)" strokeWidth="0.8" />;
           })}
 
-          {/* front overhang (#1/#2, frontOverhang1/frontOverhang2) and tail-swing (#7/#8) dimension lines — radial, so
-              perpendicular to each wheel's own arc, from the body corner to that wheel's path */}
-          {showDims && !trailMode && !geom.isStraight && (() => {
-            const dims = [
-              { corner: geom.bodyCorners.FL, radius: geom.radii.frontL, color: COL.front, value: geom.frontOverhang1 },
-              { corner: geom.bodyCorners.FR, radius: geom.radii.frontR, color: COL.front, value: geom.frontOverhang2 },
-              { corner: geom.bodyCorners.RL, radius: isRigid ? geom.radii.w3 : geom.radii.tagL, color: COL.tailSwing, value: geom.tailSwing7 },
-              { corner: geom.bodyCorners.RR, radius: isRigid ? geom.radii.w6 : geom.radii.tagR, color: COL.tailSwing, value: geom.tailSwing8 },
-            ];
-            return dims.map((d, i) => {
-              const { corner, target } = radialDimWorldPoints(d.corner, d.radius, geom, pose);
-              const p1 = toScreen(displayedView, corner);
-              const p2 = toScreen(displayedView, target);
-              return <DimLine key={"dim" + i} p1={p1} p2={p2} color={d.color} label={fmt(Math.abs(d.value), 2) + "m"} />;
-            });
-          })()}
-
           {/* vehicle body */}
           <polygon points={ptsToPath(bodyScreen)} fill={mapImage ? COL.mapBusFill : COL.outlineFill} stroke={COL.busOutline} strokeWidth="2.2" strokeLinejoin="round" />
           {/* fleet number, in grey along the roof (reads rear-to-front, turning with the bus) */}
@@ -4043,6 +4026,24 @@ export default function BusSteeringSimulator() {
               </text>
             </>
           )}
+
+          {/* front overhang (#1/#2, frontOverhang1/frontOverhang2) and tail-swing (#7/#8) dimension lines — radial, so
+              perpendicular to each wheel's own arc, from the body corner to that wheel's path.
+              Painted last of all (after the look-ahead overlay) so the lines and figures are the top layer. */}
+          {showDims && !trailMode && !geom.isStraight && (() => {
+            const dims = [
+              { corner: geom.bodyCorners.FL, radius: geom.radii.frontL, color: COL.front, value: geom.frontOverhang1 },
+              { corner: geom.bodyCorners.FR, radius: geom.radii.frontR, color: COL.front, value: geom.frontOverhang2 },
+              { corner: geom.bodyCorners.RL, radius: isRigid ? geom.radii.w3 : geom.radii.tagL, color: COL.tailSwing, value: geom.tailSwing7 },
+              { corner: geom.bodyCorners.RR, radius: isRigid ? geom.radii.w6 : geom.radii.tagR, color: COL.tailSwing, value: geom.tailSwing8 },
+            ];
+            return dims.map((d, i) => {
+              const { corner, target } = radialDimWorldPoints(d.corner, d.radius, geom, pose);
+              const p1 = toScreen(displayedView, corner);
+              const p2 = toScreen(displayedView, target);
+              return <DimLine key={"dim" + i} p1={p1} p2={p2} color={d.color} label={fmt(Math.abs(d.value), 2) + "m"} />;
+            });
+          })()}
           </g>
         </svg>
         <div style={{ position: "absolute", left: 10, top: 10, display: "flex", flexDirection: "column", gap: 4, background: "rgba(10,26,44,0.72)", borderRadius: 4, padding: "6px 8px", fontSize: 14, color: COL.textDim, textTransform: "uppercase", letterSpacing: 0.4 }}>
