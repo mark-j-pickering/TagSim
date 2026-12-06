@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import busDimensionsPhoto from "./bcc-tag-bus-5054.png";
+import rigidBusPhoto from "./rigid-bus-t2939.webp";
 import { createEnv, observe, DEFAULT_COURSE_OPTIONS, CRUISE_SPEED_KMH } from "./src/env.js";
 import { createPolicy, makePolicyFn } from "./src/policy.js";
 import trainedPolicyData from "./src/trained-policy.json";
@@ -225,9 +226,47 @@ function rotatePt(p, ang) {
   return { x: p.x * c - p.y * s, y: p.x * s + p.y * c };
 }
 
+// ---------- vehicle presets ----------
+// Picked from the header's "Vehicle" dropdown. A preset is the whole physical vehicle: the axle layout
+// ("tag" = steer + drive + counter-steering tag; "rigid" = steer + drive only, Ldt forced to 0) and the
+// geometry sliders' values. `photo` is the side-panel reference image (null = show a dimensions
+// caption instead). Moving any geometry slider flips the selector to "Custom" (vehicleId "custom").
+const VEHICLE_PRESETS = [
+  {
+    id: "bcc-tag",
+    label: "BCC Volvo/Scania 6x2 tag (14.5 m)",
+    axleConfig: "tag",
+    dims: { Lfd: 7.0, Ldt: 1.4, Fo: 2.75, Ro: 3.35, Wb: 2.48, Tw: 2.1 },
+    photo: busDimensionsPhoto,
+    photoAlt: "BCC Volvo/Scania tag-axle bus (fleet 5054) with confirmed axle dimensions",
+  },
+  {
+    // From Volvo's B8R Low Entry 4x2 data sheet (approved wheelbase 4500–6800, rear overhang 3193,
+    // front track 2068); Lfd/Fo chosen to make a ~12 m bus. Wb and the max steer angle are assumed.
+    id: "volvo-b8rle-rigid",
+    label: "Volvo B7RLE 4x2 rigid (12 m)", // the reference image is a B7RLE; the numbers come from the B8RLE sheets
+    axleConfig: "rigid",
+    dims: { Lfd: 6.3, Ldt: 0, Fo: 2.5, Ro: 3.19, Wb: 2.48, Tw: 2.07 },
+    photo: rigidBusPhoto, // generated dimension diagram (T2939), not a photo of a measured vehicle
+    photoAlt: "Volvo B7RLE 4x2 rigid bus (T2939) with axle dimensions",
+  },
+];
+const VEHICLE_STORAGE_KEY = "tagsim.vehicle";
+function readStoredPreset() {
+  try {
+    const id = localStorage.getItem(VEHICLE_STORAGE_KEY);
+    return VEHICLE_PRESETS.find((p) => p.id === id) || VEHICLE_PRESETS[0];
+  } catch (e) { return VEHICLE_PRESETS[0]; }
+}
+const INITIAL_PRESET = readStoredPreset();
+
 // ---------- geometry model ----------
 function computeGeometry(params) {
-  const { Lfd, Ldt, Fo, Ro, Wb, Tw, deltaFdeg, tagRatio, lockoutOn, lockoutSpeed, speed } = params;
+  const { Lfd, Fo, Ro, Wb, Tw, deltaFdeg, tagRatio, lockoutOn, lockoutSpeed, speed } = params;
+  // Rigid (2-axle) bus: no tag axle, so the rear axle IS the drive axle (Ldt = 0) and the rear body
+  // corners' tail swing is measured against the drive axle's outer dual wheels (3 / 6) instead of 7 / 8.
+  const isRigid = params.axleConfig === "rigid";
+  const Ldt = isRigid ? 0 : params.Ldt;
   const isStraight = deltaFdeg === 0;
   const deltaF = toRad(deltaFdeg);
 
@@ -292,8 +331,8 @@ function computeGeometry(params) {
     // Tail swing distance: how far each rear corner sits from its own same-side tag wheel's path
     // (RL vs #7 nearside, RR vs #8 offside) — whichever side is currently outside the curve reads
     // as the meaningful "swing" figure; the other reads the inside corner's tuck-in instead.
-    tailSwing7 = radii.RL - radii.tagL;
-    tailSwing8 = radii.RR - radii.tagR;
+    tailSwing7 = radii.RL - (isRigid ? radii.w3 : radii.tagL);
+    tailSwing8 = radii.RR - (isRigid ? radii.w6 : radii.tagR);
   }
 
   const straightHalfExtent = ((Lfd + Fo + Ldt + Ro) / 2) * 1.35;
@@ -302,7 +341,7 @@ function computeGeometry(params) {
     isStraight, deltaFdeg, deltaF, R, idealDeltaT, appliedDeltaT, tagLocked, scrubDeg,
     bodyCorners, wheelCenters, C, radii, outerRadius, offTracking, turningDiameter, frontOuterWheelRadius,
     frontOverhang1, frontOverhang2, tailSwing7, tailSwing8,
-    straightHalfExtent, Lfd, Ldt, Fo, Ro, Wb, Tw,
+    straightHalfExtent, Lfd, Ldt, Fo, Ro, Wb, Tw, isRigid,
   };
 }
 
@@ -1550,12 +1589,26 @@ function HeadingReadout({ label, value, accent }) {
 
 // ---------- main component ----------
 export default function BusSteeringSimulator() {
-  const [Lfd, setLfd] = useState(7.0);
-  const [Ldt, setLdt] = useState(1.4);
-  const [Fo, setFo] = useState(2.75);
-  const [Ro, setRo] = useState(3.35);
-  const [Wb, setWb] = useState(2.48);
-  const [Tw, setTw] = useState(2.1);
+  const [Lfd, setLfd] = useState(INITIAL_PRESET.dims.Lfd);
+  const [Ldt, setLdt] = useState(INITIAL_PRESET.dims.Ldt);
+  const [Fo, setFo] = useState(INITIAL_PRESET.dims.Fo);
+  const [Ro, setRo] = useState(INITIAL_PRESET.dims.Ro);
+  const [Wb, setWb] = useState(INITIAL_PRESET.dims.Wb);
+  const [Tw, setTw] = useState(INITIAL_PRESET.dims.Tw);
+  const [axleConfig, setAxleConfig] = useState(INITIAL_PRESET.axleConfig); // "tag" | "rigid"
+  const [vehicleId, setVehicleId] = useState(INITIAL_PRESET.id); // preset id, or "custom" once a geometry slider moves
+  const isRigid = axleConfig === "rigid";
+  const vehiclePreset = VEHICLE_PRESETS.find((p) => p.id === vehicleId) || null;
+  function selectVehicle(id) {
+    const p = VEHICLE_PRESETS.find((x) => x.id === id);
+    if (!p) return;
+    setLfd(p.dims.Lfd); setLdt(p.dims.Ldt); setFo(p.dims.Fo); setRo(p.dims.Ro); setWb(p.dims.Wb); setTw(p.dims.Tw);
+    setAxleConfig(p.axleConfig);
+    setVehicleId(p.id);
+    try { localStorage.setItem(VEHICLE_STORAGE_KEY, p.id); } catch (e) { /* storage unavailable — selection just isn't remembered */ }
+  }
+  // geometry-slider setters: any manual change makes the vehicle "Custom"
+  const customDim = (setter) => (v) => { setter(v); setVehicleId("custom"); };
   // steerInput: positive = steer right (offside), negative = steer left (nearside) — reversed vs. the raw geometry angle.
   // This is the *target* the slider/arrow-keys/lock-buttons set; the actual applied angle
   // (appliedSteerInput) ramps toward it at a limited, progressive rate — see the "steering
@@ -1879,8 +1932,8 @@ export default function BusSteeringSimulator() {
   const [wheelOwnsSteer, setWheelOwnsSteer] = useState(false);
 
   const geom = useMemo(
-    () => computeGeometry({ Lfd, Ldt, Fo, Ro, Wb, Tw, deltaFdeg, tagRatio, lockoutOn, lockoutSpeed, speed }),
-    [Lfd, Ldt, Fo, Ro, Wb, Tw, deltaFdeg, tagRatio, lockoutOn, lockoutSpeed, speed]
+    () => computeGeometry({ Lfd, Ldt, Fo, Ro, Wb, Tw, axleConfig, deltaFdeg, tagRatio, lockoutOn, lockoutSpeed, speed }),
+    [Lfd, Ldt, Fo, Ro, Wb, Tw, axleConfig, deltaFdeg, tagRatio, lockoutOn, lockoutSpeed, speed]
   );
   geomRef.current = geom;
   speedRef.current = speed;
@@ -1953,7 +2006,7 @@ export default function BusSteeringSimulator() {
     poseRef.current = homePose(); // drive loop runs continuously now, so this must be resynced directly, not just the state
     setPose(homePose());
     clearTrail();
-  }, [Lfd, Ldt, Fo, Ro, Wb, Tw]);
+  }, [Lfd, Ldt, Fo, Ro, Wb, Tw, axleConfig]);
 
   // Reset prompts (training-tool behaviour, in place of the parked Fence Autopilot): leaving the
   // mapped area, or a trail long enough to drag the frame rate down, offers a reset instead of
@@ -1999,7 +2052,7 @@ export default function BusSteeringSimulator() {
       tagsimSave: 1,
       savedAt: new Date().toISOString(),
       appCommit: __APP_COMMIT__, // build-time git commit (see vite.config.js) — traces a saved trail back to the code that produced it
-      vehicle: { Lfd, Ldt, Fo, Ro, Wb, Tw },
+      vehicle: { Lfd, Ldt, Fo, Ro, Wb, Tw, axleConfig, vehicleId },
       controls: { steerInput, tagRatio, lockoutOn, lockoutSpeed },
       display: { showGeom, showDims, advancedOpen, viewMode, trailMode, showLookAhead },
       pose,
@@ -2033,6 +2086,9 @@ export default function BusSteeringSimulator() {
     setRo(num(v.Ro, Ro));
     setWb(num(v.Wb, Wb));
     setTw(num(v.Tw, Tw));
+    // older saves predate rigid support: they're tag buses, and (no vehicleId) Custom unless they say otherwise
+    setAxleConfig(v.axleConfig === "rigid" ? "rigid" : "tag");
+    setVehicleId(typeof v.vehicleId === "string" ? v.vehicleId : "custom");
 
     const loadedSteer = num(c.steerInput, 0);
     setSteerInput(loadedSteer);
@@ -3293,8 +3349,11 @@ export default function BusSteeringSimulator() {
     { key: "w4", num: 4, center: { x: driveL.x, y: driveL.y - DUAL_GAP / 2 }, angle: 0, color: COL.drive, dual: true },
     { key: "w5", num: 5, center: { x: driveR.x, y: driveR.y + DUAL_GAP / 2 }, angle: 0, color: COL.drive, dual: true },
     { key: "w6", num: 6, center: { x: driveR.x, y: driveR.y - DUAL_GAP / 2 }, angle: 0, color: COL.drive, dual: true },
-    { key: "w7", num: 7, center: geom.wheelCenters.tagL, angle: geom.appliedDeltaT, color: COL.tag },
-    { key: "w8", num: 8, center: geom.wheelCenters.tagR, angle: geom.appliedDeltaT, color: COL.tag },
+    // wheels 7/8 (tag axle) don't exist on a rigid
+    ...(isRigid ? [] : [
+      { key: "w7", num: 7, center: geom.wheelCenters.tagL, angle: geom.appliedDeltaT, color: COL.tag },
+      { key: "w8", num: 8, center: geom.wheelCenters.tagR, angle: geom.appliedDeltaT, color: COL.tag },
+    ]),
   ];
 
   // Labels sit directly beside each wheel. The offset point is defined in the wheel's own local
@@ -3337,7 +3396,7 @@ export default function BusSteeringSimulator() {
   const R_pivot_px = geom.isStraight ? 0 : Math.abs(geom.R) * displayedView.scale;
   const innerSide = geom.R > 0 ? "L" : "R";
   const outerSide = geom.R > 0 ? "R" : "L"; // the side away from the turn centre
-  const R_tagInner_px = geom.isStraight ? 0 : geom.radii["tag" + innerSide] * displayedView.scale;
+  const R_tagInner_px = geom.isStraight || isRigid ? 0 : geom.radii["tag" + innerSide] * displayedView.scale;
   const R_w3_px = geom.isStraight ? 0 : geom.radii.w3 * displayedView.scale;
   const R_w6_px = geom.isStraight ? 0 : geom.radii.w6 * displayedView.scale;
   const R_frontOuterWheel_px = geom.isStraight ? 0 : geom.frontOuterWheelRadius * displayedView.scale;
@@ -3491,12 +3550,18 @@ export default function BusSteeringSimulator() {
       <div style={{ padding: "4px 12px 3px", borderBottom: "1px solid rgba(200,225,245,0.12)", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div style={{ fontSize: 11, letterSpacing: 1.5, color: COL.tag, textTransform: "uppercase" }}>Plan View Study · Rev A</div>
-          <div style={{ fontSize: 19, fontWeight: 600, letterSpacing: 0.3 }}>3-Axle Steer / Tag Articulation</div>
+          <div style={{ fontSize: 19, fontWeight: 600, letterSpacing: 0.3 }}>{isRigid ? "2-Axle Steer / Rigid" : "3-Axle Steer / Tag Articulation"}</div>
           <div style={{ fontSize: 12, color: COL.textDim, marginTop: 1, lineHeight: 1.25 }}>
-            Front axle steers, drive axle fixed (pivot reference), tag axle counter-steers. Default dimensions match a 14.5 m tag-axle bus (2.48 m wide, excl. mirrors) — adjust the geometry sliders for a different spec.
+            {isRigid
+              ? "Front axle steers, rear (drive) axle fixed and is the pivot reference — no tag axle. Pick a vehicle from the dropdown, or adjust the geometry sliders for a different spec."
+              : "Front axle steers, drive axle fixed (pivot reference), tag axle counter-steers. Default dimensions match a 14.5 m tag-axle bus (2.48 m wide, excl. mirrors) — adjust the geometry sliders for a different spec."}
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+          <select className="btn" value={vehicleId} onChange={(e) => selectVehicle(e.target.value)} title="Choose the vehicle: sets the axle layout (tag or rigid) and the geometry sliders. Switching restarts the bus at its start position and clears the trail" style={{ fontSize: 13, padding: "6px 10px" }}>
+            {VEHICLE_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            {vehicleId === "custom" && <option value="custom" disabled>Custom geometry</option>}
+          </select>
           <button className="btn" onClick={handleSave} title="Save the current map (trail + position) and bus configuration to a file" style={{ fontSize: 13, padding: "6px 10px" }}>
             Save
           </button>
@@ -3777,8 +3842,8 @@ export default function BusSteeringSimulator() {
             const dims = [
               { corner: geom.bodyCorners.FL, radius: geom.radii.frontL, color: COL.front, value: geom.frontOverhang1 },
               { corner: geom.bodyCorners.FR, radius: geom.radii.frontR, color: COL.front, value: geom.frontOverhang2 },
-              { corner: geom.bodyCorners.RL, radius: geom.radii.tagL, color: COL.tailSwing, value: geom.tailSwing7 },
-              { corner: geom.bodyCorners.RR, radius: geom.radii.tagR, color: COL.tailSwing, value: geom.tailSwing8 },
+              { corner: geom.bodyCorners.RL, radius: isRigid ? geom.radii.w3 : geom.radii.tagL, color: COL.tailSwing, value: geom.tailSwing7 },
+              { corner: geom.bodyCorners.RR, radius: isRigid ? geom.radii.w6 : geom.radii.tagR, color: COL.tailSwing, value: geom.tailSwing8 },
             ];
             return dims.map((d, i) => {
               const { corner, target } = radialDimWorldPoints(d.corner, d.radius, geom, pose);
@@ -3958,7 +4023,7 @@ export default function BusSteeringSimulator() {
               {/* pivot ring skipped in trail mode — it's the drive axle's own path, already drawn
                   as the dedicated dashed centreline preview above; drawing both is a duplicate. */}
               {!trailMode && showGeom && sweptRing(R_pivot_px, Math.abs(geom.R), null, { stroke: COL.dim, strokeWidth: "1.6", strokeDasharray: "10 8", opacity: "0.45" })}
-              {showRefRings && sweptRing(R_tagInner_px, geom.radii["tag" + innerSide], geom.wheelCenters["tag" + innerSide], { stroke: COL.pathInner, strokeWidth: "1", strokeDasharray: "4 6", opacity: "0.35" })}
+              {showRefRings && !isRigid && sweptRing(R_tagInner_px, geom.radii["tag" + innerSide], geom.wheelCenters["tag" + innerSide], { stroke: COL.pathInner, strokeWidth: "1", strokeDasharray: "4 6", opacity: "0.35" })}
               {showRefRings && sweptRing(R_tailSwing_px, geom.radii[tailCorner], geom.bodyCorners[tailCorner], { stroke: COL.tailSwing, strokeWidth: "1.3", strokeDasharray: "3 5", opacity: "0.75" })}
               {/* wheel 3 & 6 — the important ones */}
               {showRefRings && (
@@ -3983,10 +4048,10 @@ export default function BusSteeringSimulator() {
         <div style={{ position: "absolute", left: 10, top: 10, display: "flex", flexDirection: "column", gap: 4, background: "rgba(10,26,44,0.72)", borderRadius: 4, padding: "6px 8px", fontSize: 14, color: COL.textDim, textTransform: "uppercase", letterSpacing: 0.4 }}>
           <LegendDot color={COL.front} label="Front · steers (1–2)" />
           <LegendDot color={COL.drive} label="Drive · fixed, dual (3–6)" />
-          <LegendDot color={COL.tag} label="Tag · counter-steers (7–8)" />
+          {!isRigid && <LegendDot color={COL.tag} label="Tag · counter-steers (7–8)" />}
           {!trailMode && <LegendDot color={bodySweptFill} label="Swept body" />}
           {showRefRings && <LegendDot color={COL.w3} label="Wheel 3 path — nearside" />}
-          <div style={{ fontSize: 14, opacity: 0.7, marginTop: 2 }}>Nearside = left (1, 3, 4, 7)</div>
+          <div style={{ fontSize: 14, opacity: 0.7, marginTop: 2 }}>Nearside = left ({isRigid ? "1, 3, 4" : "1, 3, 4, 7"})</div>
         </div>
         <div style={{ position: "absolute", right: 10, top: 10, display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end", background: "rgba(10,26,44,0.72)", borderRadius: 4, padding: "6px 8px", fontSize: 14, color: COL.textDim, textTransform: "uppercase", letterSpacing: 0.4, textAlign: "right" }}>
           {!trailMode && <LegendDot color={COL.wheelTrailFront} label="Swept wheelbase" />}
@@ -3999,7 +4064,7 @@ export default function BusSteeringSimulator() {
           {trailMode && <LegendDot color={COL.wheelTrailFront} label="Trail — swept wheelbase" />}
           {trailMode && <LegendDot color={mapImage ? COL.mapBodyTrail : COL.bodyTrail} label="Trail — body swept area" />}
           {trailMode && <LegendDot color={COL.trail} label={`Mapped area boundary (${boundaryAreaLabel(trailBoundHalf)})`} />}
-          <div style={{ fontSize: 14, opacity: 0.7, marginTop: 2 }}>Offside = right (2, 5, 6, 8)</div>
+          <div style={{ fontSize: 14, opacity: 0.7, marginTop: 2 }}>Offside = right ({isRigid ? "2, 5, 6" : "2, 5, 6, 8"})</div>
         </div>
         <div style={{ position: "absolute", left: 10, bottom: 10, display: "flex", boxShadow: "0 2px 8px rgba(0,0,0,0.45)", borderRadius: 3, overflow: "hidden" }}>
           <button
@@ -4177,15 +4242,17 @@ export default function BusSteeringSimulator() {
             <ReadCell label="Wheel 3 path radius (nearside)" value={geom.isStraight ? "∞" : fmt(geom.radii.w3) + " m"} accent={COL.w3} />
             <ReadCell label="Wheel 6 path radius (offside)" value={geom.isStraight ? "∞" : fmt(geom.radii.w6) + " m"} accent={COL.w6} />
             <ReadCell label="Front steer δf" value={geom.isStraight ? "0.0° straight" : fmt(Math.abs(geom.deltaFdeg)) + "° " + (geom.deltaFdeg > 0 ? "→ nearside" : "→ offside")} accent={COL.front} />
-            <ReadCell label="Tag steer (applied)" value={geom.isStraight ? "0.0°" : fmt(geom.appliedDeltaT ? toDeg(geom.appliedDeltaT) : 0) + "°"} accent={COL.tag} />
+            {isRigid
+              ? <ReadCell label="Wheelbase (front–rear axle)" value={fmt(geom.Lfd) + " m"} />
+              : <ReadCell label="Tag steer (applied)" value={geom.isStraight ? "0.0°" : fmt(geom.appliedDeltaT ? toDeg(geom.appliedDeltaT) : 0) + "°"} accent={COL.tag} />}
             <ReadCell label="Pivot radius (drive axle)" value={geom.isStraight ? "∞" : fmt(Math.abs(geom.R)) + " m"} />
             <ReadCell label="Turning circle ⌀" value={geom.isStraight ? "∞" : fmt(geom.turningDiameter) + " m"} />
             <ReadCell label="Drive axle swept width (3↔6)" value={geom.isStraight ? "0.0 m" : fmt(geom.offTracking) + " m"} accent={COL.pathInner} />
             <ReadCell label="Tail swing radius (rear outer)" value={geom.isStraight ? "∞" : fmt(R_tailSwing_px / displayedView.scale) + " m"} accent={COL.tailSwing} />
             <ReadCell label="Front overhang — #1" value={geom.isStraight ? "0.0 m" : fmt(geom.frontOverhang1) + " m"} accent={COL.front} />
             <ReadCell label="Front overhang — #2" value={geom.isStraight ? "0.0 m" : fmt(geom.frontOverhang2) + " m"} accent={COL.front} />
-            <ReadCell label="Tail swing vs #7" value={geom.isStraight ? "0.0 m" : fmt(geom.tailSwing7) + " m"} accent={COL.tailSwing} />
-            <ReadCell label="Tail swing vs #8" value={geom.isStraight ? "0.0 m" : fmt(geom.tailSwing8) + " m"} accent={COL.tailSwing} />
+            <ReadCell label={isRigid ? "Tail swing vs #3" : "Tail swing vs #7"} value={geom.isStraight ? "0.0 m" : fmt(geom.tailSwing7) + " m"} accent={COL.tailSwing} />
+            <ReadCell label={isRigid ? "Tail swing vs #6" : "Tail swing vs #8"} value={geom.isStraight ? "0.0 m" : fmt(geom.tailSwing8) + " m"} accent={COL.tailSwing} />
           </div>
 
           <Collapsible title="Driver controls" open={driverControlsOpen} onToggle={() => setDriverControlsOpen((v) => !v)}>
@@ -4251,9 +4318,22 @@ export default function BusSteeringSimulator() {
 
           {/* reference photo: confirmed dimensions of the actual BCC Volvo/Scania tag-axle bus
               (fleet #5054) the geometry defaults above are modelled on. */}
-          <div style={{ marginTop: 10, border: "1px solid rgba(200,225,245,0.16)", borderRadius: 4, background: "#fff", overflow: "hidden" }}>
-            <img src={busDimensionsPhoto} alt="BCC Volvo/Scania tag-axle bus (fleet 5054) with confirmed axle dimensions" style={{ display: "block", width: "100%", height: "auto" }} />
-          </div>
+          {vehiclePreset && vehiclePreset.photo ? (
+            <div style={{ marginTop: 10, border: "1px solid rgba(200,225,245,0.16)", borderRadius: 4, background: "#fff", overflow: "hidden" }}>
+              <img src={vehiclePreset.photo} alt={vehiclePreset.photoAlt} style={{ display: "block", width: "100%", height: "auto" }} />
+            </div>
+          ) : (
+            // no photo for this vehicle (a preset without one yet, or Custom): show its live dimensions instead
+            <div style={{ marginTop: 10, border: "1px solid rgba(200,225,245,0.16)", borderRadius: 4, background: COL.panelAlt, padding: "8px 10px", fontSize: 14, color: COL.textDim, lineHeight: 1.6 }}>
+              <div style={{ color: COL.text, textTransform: "uppercase", letterSpacing: 0.5 }}>{vehiclePreset ? vehiclePreset.label : "Custom geometry"}</div>
+              <div>
+                {isRigid ? "Wheelbase" : "Front–drive"} {fmt(Lfd)} m
+                {!isRigid && <> · Drive–tag {fmt(Ldt)} m</>} · Front overhang {fmt(Fo)} m · Rear overhang {fmt(Ro)} m
+              </div>
+              <div>Overall {(Lfd + Fo + geom.Ldt + Ro).toFixed(1)} m · {fmt(Wb)} m wide · track {fmt(Tw)} m</div>
+              {vehiclePreset && <div style={{ opacity: 0.7 }}>No reference photo added yet.</div>}
+            </div>
+          )}
         </div>
       </div>
 
@@ -4296,6 +4376,7 @@ export default function BusSteeringSimulator() {
             </div>
           </div>
 
+          {!isRigid && (<>
           <SectionLabel>Tag axle behaviour</SectionLabel>
           <Slider label="Tag axle sync ratio (1 = ideal Ackermann)" unit="×" value={tagRatio} min={0} max={1.3} step={0.05} onChange={setTagRatio} accent={COL.tag} />
 
@@ -4304,18 +4385,19 @@ export default function BusSteeringSimulator() {
             <button className={"btn" + (lockoutOn ? " btnOn" : "")} onClick={() => setLockoutOn((v) => !v)}>{lockoutOn ? "On" : "Off"}</button>
           </div>
           {lockoutOn && <Slider label="Lockout threshold" unit=" km/h" value={lockoutSpeed} min={10} max={40} step={1} onChange={setLockoutSpeed} />}
+          </>)}
 
           <SectionLabel>Vehicle geometry (m)</SectionLabel>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", columnGap: 20, rowGap: 4 }}>
-            <Slider label="Front–drive wheelbase" unit="m" value={Lfd} min={4} max={8} step={0.1} onChange={setLfd} />
-            <Slider label="Drive–tag wheelbase" unit="m" value={Ldt} min={1} max={3.5} step={0.1} onChange={setLdt} />
-            <Slider label="Front overhang" unit="m" value={Fo} min={1.5} max={3.5} step={0.1} onChange={setFo} />
-            <Slider label="Rear overhang" unit="m" value={Ro} min={1} max={4} step={0.1} onChange={setRo} />
-            <Slider label="Body width" unit="m" value={Wb} min={2.3} max={2.6} step={0.01} onChange={setWb} />
-            <Slider label="Track width" unit="m" value={Tw} min={1.8} max={2.3} step={0.01} onChange={setTw} />
+            <Slider label={isRigid ? "Wheelbase (front–rear axle)" : "Front–drive wheelbase"} unit="m" value={Lfd} min={4} max={8} step={0.1} onChange={customDim(setLfd)} />
+            {!isRigid && <Slider label="Drive–tag wheelbase" unit="m" value={Ldt} min={1} max={3.5} step={0.1} onChange={customDim(setLdt)} />}
+            <Slider label="Front overhang" unit="m" value={Fo} min={1.5} max={3.5} step={0.1} onChange={customDim(setFo)} />
+            <Slider label="Rear overhang" unit="m" value={Ro} min={1} max={4} step={0.1} onChange={customDim(setRo)} />
+            <Slider label="Body width" unit="m" value={Wb} min={2.3} max={2.6} step={0.01} onChange={customDim(setWb)} />
+            <Slider label="Track width" unit="m" value={Tw} min={1.8} max={2.3} step={0.01} onChange={customDim(setTw)} />
           </div>
           <div style={{ fontSize: 15, color: COL.textDim, marginTop: 2, marginBottom: 4 }}>
-            Overall length ≈ {(Lfd + Fo + Ldt + Ro).toFixed(1)} m
+            Overall length ≈ {(Lfd + Fo + geom.Ldt + Ro).toFixed(1)} m
           </div>
         </Collapsible>
       </div>

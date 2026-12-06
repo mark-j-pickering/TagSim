@@ -85,6 +85,30 @@ and swept paths, not vehicle dynamics.
   the render (see "straight-case" comments), not a special-cased absence of
   those features.
 
+## Vehicle presets (tag vs rigid)
+
+The header's **Vehicle** dropdown swaps the whole physical vehicle. `VEHICLE_PRESETS` (module-level,
+above `computeGeometry`) holds, per preset: `axleConfig` (`"tag"` | `"rigid"`), the six geometry
+values, and an optional `photo`/`photoAlt` for the side-panel reference image. Presets today: the
+BCC Volvo/Scania 6x2 tag (default, with `bcc-tag-bus-5054.png`) and a Volvo B7RLE-labelled 4x2 rigid.
+
+- **Rigid = the tag model with the tag axle removed.** `Ldt` is forced to 0, so the rear axle *is* the
+  drive axle and the pivot. In rigid mode the UI hides wheels 7/8, their legend entry, the tag-ratio
+  and speed-lockout controls, the drive–tag wheelbase slider and the tag reference ring; the "Tag
+  steer" readout becomes "Wheelbase" and the tail-swing readouts/dimension lines reference wheels 3/6.
+- **Moving any geometry slider flips the dropdown to "Custom"** (`vehicleId` `"custom"`; `axleConfig`
+  is unchanged, there is no in-app way to change layout other than picking a preset). Custom and any
+  preset with `photo: null` show a live-dimensions caption in place of the photo. The rigid uses
+  `rigid-bus-t2939.webp`, an AI-generated diagram (labelled B7RLE) whose numbers match the preset —
+  it is *not* a measured vehicle. To change a preset's image, import it at the top of the file and
+  set `photo` on the preset.
+- Selecting a preset goes through the existing "dimensions changed" effect, so the pose and trail
+  reset. The last chosen preset is remembered in `localStorage` (`tagsim.vehicle`); Save/Load
+  round-trips `axleConfig` + `vehicleId` (older saves load as a tag/Custom).
+- The rigid's numbers come from Volvo's B8R Low Entry data sheets (front track 2068, rear overhang
+  3193, approved wheelbase 4500–6800); `Lfd`/`Fo` are chosen to make ~12 m. Body width and the 50°
+  max steer are **assumed**, not sourced. Full lock gives a ~21.9 m turning circle.
+
 ## Wheel numbering convention (load-bearing — don't renumber)
 
 ```
@@ -588,7 +612,11 @@ helpers) — record it in this section, even briefly, so it's a page any future
 TagSim3D work reads before touching `TagBusGeometry.cs`. Don't assume the C#
 port silently stays in sync; nothing currently automates that.
 
-- *(none logged yet)*
+- **Rigid axle layout (2026-12):** `computeGeometry` takes an `axleConfig` param (`"tag"` default, or
+  `"rigid"`). Rigid forces `Ldt = 0` (the returned `Ldt` is the *effective* one) and measures
+  `tailSwing7`/`tailSwing8` against drive wheels 3/6 (`radii.w3`/`radii.w6`) instead of tag wheels
+  7/8; it also returns `isRigid`. Mirrored in `src/simCore.js`. `TagBusGeometry.cs` has **not** been
+  updated — port this before using a rigid in TagSim3D.
 
 The dead-reckoning pose-integration loop (lives in the "Drive the turn"
 effect, not in `computeGeometry` itself — see "Coordinate pipeline" above)

@@ -46,7 +46,9 @@ function wheelStaticCorners(center, angleRad, halfLen = WHEEL_HALF_LEN, halfW = 
 // file's module docstring and TagSimSteer/CLAUDE.md for the coordinate
 // convention (chassis-local x=forward, y=left) and wheel-numbering convention.
 export function computeGeometry(params) {
-  const { Lfd, Ldt, Fo, Ro, Wb, Tw, deltaFdeg, tagRatio, lockoutOn, lockoutSpeed, speed } = params;
+  const { Lfd, Fo, Ro, Wb, Tw, deltaFdeg, tagRatio, lockoutOn, lockoutSpeed, speed } = params;
+  const isRigid = params.axleConfig === "rigid";
+  const Ldt = isRigid ? 0 : params.Ldt;
   const isStraight = deltaFdeg === 0;
   const deltaF = toRad(deltaFdeg);
 
@@ -102,8 +104,8 @@ export function computeGeometry(params) {
     );
     frontOverhang1 = radii.frontL - radii.FL;
     frontOverhang2 = radii.frontR - radii.FR;
-    tailSwing7 = radii.RL - radii.tagL;
-    tailSwing8 = radii.RR - radii.tagR;
+    tailSwing7 = radii.RL - (isRigid ? radii.w3 : radii.tagL);
+    tailSwing8 = radii.RR - (isRigid ? radii.w6 : radii.tagR);
   }
 
   const straightHalfExtent = ((Lfd + Fo + Ldt + Ro) / 2) * 1.35;
@@ -112,7 +114,7 @@ export function computeGeometry(params) {
     isStraight, deltaFdeg, deltaF, R, idealDeltaT, appliedDeltaT, tagLocked, scrubDeg,
     bodyCorners, wheelCenters, C, radii, outerRadius, offTracking, turningDiameter, frontOuterWheelRadius,
     frontOverhang1, frontOverhang2, tailSwing7, tailSwing8,
-    straightHalfExtent, Lfd, Ldt, Fo, Ro, Wb, Tw,
+    straightHalfExtent, Lfd, Ldt, Fo, Ro, Wb, Tw, isRigid,
   };
 }
 
