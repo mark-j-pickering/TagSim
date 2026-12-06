@@ -394,7 +394,7 @@ function arcPathFromWorldSweep(cx, cy, r, a0, worldDelta) {
   return `M ${x0} ${y0} A ${r} ${r} 0 ${largeArc} ${sweep} ${x1} ${y1}`;
 }
 
-const HERO_TYRE_OUTLINE = "#ff4fd8"; // outline of the #3 and #6 (outer drive) tyres, so they stand out
+const HERO_TYRE_OUTLINE = "#ff2a2a"; // outline of the #3 and #6 (outer drive) tyres, so they stand out
 const FRONT_HATCH_COL = "#26913f"; // front-overhang crosshatch (static teaching view), darker green
 const TAIL_HATCH_COL ="#ff4d5e"; // tail-swing crosshatch (static teaching view)
 function longBandPoints(yLo, yHi, pose, view) {
@@ -3862,7 +3862,7 @@ export default function BusSteeringSimulator() {
               <polygon
                 key={w.key}
                 points={ptsToPath(w.screen)}
-                fill={hero ? "#3b4249" : w.color}
+                fill={hero ? "#000000" : w.num === 7 || w.num === 8 ? COL.front : w.color /* tag tyres drawn like the front pair; their badges keep COL.tag */}
                 opacity={hero ? 1 : 0.7}
                 stroke={hero ? HERO_TYRE_OUTLINE : "#0b1c30"}
                 strokeWidth={hero ? 2.2 : 1}
