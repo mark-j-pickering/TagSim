@@ -90,7 +90,9 @@ and swept paths, not vehicle dynamics.
 The header's **Vehicle** dropdown swaps the whole physical vehicle. `VEHICLE_PRESETS` (module-level,
 above `computeGeometry`) holds, per preset: `axleConfig` (`"tag"` | `"rigid"`), the six geometry
 values, and an optional `photo`/`photoAlt` for the side-panel reference image. Presets today: the
-BCC Volvo/Scania 6x2 tag (default, with `bcc-tag-bus-5054.png`) and a Volvo B7RLE-labelled 4x2 rigid.
+"Tag: Volvo/Scania 6x2 (14.5 m)" (id `bcc-tag`, default, with `bcc-tag-bus-5054.png`) and "Rigid: Volvo B7RLE 4x2 (12 m)".
+Labels follow one pattern — `<Layout>: <make/model> <axles> (<length>)` — and the dropdown is
+deliberately not upper-cased (unlike the other header buttons) so the closed select and the open list match.
 
 - **Rigid = the tag model with the tag axle removed.** `Ldt` is forced to 0, so the rear axle *is* the
   drive axle and the pivot. In rigid mode the UI hides wheels 7/8, their legend entry, the tag-ratio

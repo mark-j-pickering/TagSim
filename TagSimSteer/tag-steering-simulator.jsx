@@ -234,7 +234,7 @@ function rotatePt(p, ang) {
 const VEHICLE_PRESETS = [
   {
     id: "bcc-tag",
-    label: "BCC Volvo/Scania 6x2 tag (14.5 m)",
+    label: "Tag: Volvo/Scania 6x2 (14.5 m)", // labels follow one pattern: "<Layout>: <make/model> <axles> (<length>)"
     axleConfig: "tag",
     dims: { Lfd: 7.0, Ldt: 1.4, Fo: 2.75, Ro: 3.35, Wb: 2.48, Tw: 2.1 },
     photo: busDimensionsPhoto,
@@ -243,8 +243,8 @@ const VEHICLE_PRESETS = [
   {
     // From Volvo's B8R Low Entry 4x2 data sheet (approved wheelbase 4500–6800, rear overhang 3193,
     // front track 2068); Lfd/Fo chosen to make a ~12 m bus. Wb and the max steer angle are assumed.
-    id: "volvo-b8rle-rigid",
-    label: "Volvo B7RLE 4x2 rigid (12 m)", // the reference image is a B7RLE; the numbers come from the B8RLE sheets
+    id: "volvo-b7rle-rigid",
+    label: "Rigid: Volvo B7RLE 4x2 (12 m)", // the reference image is a B7RLE; the numbers come from the B8RLE sheets
     axleConfig: "rigid",
     dims: { Lfd: 6.3, Ldt: 0, Fo: 2.5, Ro: 3.19, Wb: 2.48, Tw: 2.07 },
     photo: rigidBusPhoto, // generated dimension diagram (T2939), not a photo of a measured vehicle
@@ -3558,7 +3558,7 @@ export default function BusSteeringSimulator() {
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-          <select className="btn" value={vehicleId} onChange={(e) => selectVehicle(e.target.value)} title="Choose the vehicle: sets the axle layout (tag or rigid) and the geometry sliders. Switching restarts the bus at its start position and clears the trail" style={{ fontSize: 13, padding: "6px 10px" }}>
+          <select className="btn" value={vehicleId} onChange={(e) => selectVehicle(e.target.value)} title="Choose the vehicle: sets the axle layout (tag or rigid) and the geometry sliders. Switching restarts the bus at its start position and clears the trail" style={{ fontSize: 13, padding: "6px 10px", textTransform: "none" /* .btn uppercases; the open list can't be, so keep closed + open the same */ }}>
             {VEHICLE_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             {vehicleId === "custom" && <option value="custom" disabled>Custom geometry</option>}
           </select>
